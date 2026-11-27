@@ -5,9 +5,12 @@ One window: camera + skeleton on the left, the game on the right.
 Every squat is judged by the trained 1D-CNN. Good reps climb the mountain;
 reaching the depth target earns stars and levels up toward the physio's goal.
 
+At the end, a summary (numbers only, no video) is saved to data/sessions/
+for the physiotherapist dashboard:  python -m cloud.dashboard.app
+
 Run from the ReMotion folder:
     python -m experiments.play                    # default goal 90 deg, start 120 deg
-    python -m experiments.play --goal 100 --start 130
+    python -m experiments.play --goal 100 --start 130 --patient divyansh
 Press Q or Esc (or close the window) to quit.
 """
 import argparse
@@ -16,6 +19,8 @@ import cv2
 import mediapipe as mp
 import pygame
 
+from cloud.session import SessionLog
+from cloud.upload import save_session
 from experiments.live_cheat_detector import knee, lean
 from game.game import GameState, draw_game
 from game.levels import LevelPlan
@@ -34,9 +39,15 @@ def frame_to_surface(frame, size):
     return pygame.image.frombuffer(rgb.tobytes(), size, "RGB")
 
 
-def main(goal=90.0, start=120.0, camera_index=0):
+def lower(a, b):
+    """Smaller of two angles, ignoring missing values."""
+    return b if a is None else a if b is None else min(a, b)
+
+
+def main(goal=90.0, start=120.0, camera_index=0, patient="demo", firebase_key=None):
     coach = RepClassifier()
     state = GameState(plan=LevelPlan(start_angle=start, goal_angle=goal))
+    log = SessionLog(exercise="squat", patient=patient)
 
     cap = cv2.VideoCapture(camera_index)
     if not cap.isOpened():
@@ -48,7 +59,7 @@ def main(goal=90.0, start=120.0, camera_index=0):
     pygame.display.set_caption("ReMotion - Climb")
     fonts = {"small": pygame.font.SysFont(None, 26), "big": pygame.font.SysFont(None, 40)}
     clock = pygame.time.Clock()
-    rep_min_knee = None          # deepest knee angle in the rep in progress
+    rep = {"left": None, "right": None, "trunk": None}   # worst values in the rep in progress
 
     with mp_pose.Pose(min_detection_confidence=0.5, min_tracking_confidence=0.5) as pose:
         running = True
@@ -72,14 +83,18 @@ def main(goal=90.0, start=120.0, camera_index=0):
                 knees = [a for a in (left, right) if a is not None]
                 current = min(knees) if knees else None
 
-                if current is not None:
-                    rep_min_knee = current if rep_min_knee is None else min(rep_min_knee, current)
-                result = coach.update(live_features(lms, left, right, lean(lms, w, h)), current)
+                trunk = lean(lms, w, h)
+                rep["left"], rep["right"] = lower(rep["left"], left), lower(rep["right"], right)
+                if trunk is not None:
+                    rep["trunk"] = trunk if rep["trunk"] is None else max(rep["trunk"], trunk)
+
+                result = coach.update(live_features(lms, left, right, trunk), current)
                 if result:
-                    state.on_rep(result[0], rep_min_knee)
-                    rep_min_knee = None
+                    state.on_rep(result[0], lower(rep["left"], rep["right"]))
+                    log.add_rep(result[0], result[1], rep["left"], rep["right"], rep["trunk"])
+                    rep = {"left": None, "right": None, "trunk": None}
                 elif current is not None and current >= 160:
-                    rep_min_knee = None      # standing: forget dips that were not reps
+                    rep = {"left": None, "right": None, "trunk": None}   # standing: reset
 
                 if current is not None:
                     cv2.putText(frame, f"Knee {current:.0f} deg  (target {state.plan.target:.0f})",
@@ -99,11 +114,18 @@ def main(goal=90.0, start=120.0, camera_index=0):
           f"best streak {state.best_streak}")
     print("Reps:", coach.summary())
 
+    summary = log.summary(level=state.plan.level, steps=state.steps, goal_angle=goal)
+    path, doc_id = save_session(summary, firebase_key)
+    print(f"Saved session summary to {path}" + (f" and Firebase ({doc_id})" if doc_id else ""))
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="ReMotion Climb game")
     parser.add_argument("--goal", type=float, default=90.0, help="physio's goal knee angle")
     parser.add_argument("--start", type=float, default=120.0, help="first, easier target")
     parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--patient", default="demo", help="name shown on the dashboard")
+    parser.add_argument("--firebase-key", default=None, help="optional Firebase key file")
     args = parser.parse_args()
-    main(goal=args.goal, start=args.start, camera_index=args.camera)
+    main(goal=args.goal, start=args.start, camera_index=args.camera,
+         patient=args.patient, firebase_key=args.firebase_key)

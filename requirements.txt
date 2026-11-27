@@ -6,6 +6,7 @@ cycler==0.12.1
 depthai==3.12.2
 flatbuffers==25.12.19
 fonttools==4.69.1
+iniconfig==2.3.1
 jax==0.7.1
 jaxlib==0.7.1
 kiwisolver==1.5.1
@@ -17,9 +18,12 @@ opencv-contrib-python==4.11.0.86
 opt_einsum==3.4.0
 packaging==26.3
 pillow==13.0.0
+pluggy==1.7.0
 protobuf==4.25.9
 pycparser==3.12
+Pygments==2.21.0
 pyparsing==3.3.3
+pytest==9.2.0
 python-dateutil==4.0.0
 scipy==1.17.1
 sounddevice==0.5.6

@@ -11,6 +11,7 @@ at 30 FPS). Each window gets the label that most of its frames have.
 """
 import csv
 import glob
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -111,7 +112,8 @@ def knee_curve(features):
     """Smaller of the two knee angles per frame, in degrees. NaN where unknown (0)."""
     knees = features[:, :2] * 180.0
     knees[knees <= 1.0] = np.nan
-    with np.errstate(all="ignore"):
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)   # frames with no visible knee
         return np.nanmin(knees, axis=1)
 
 

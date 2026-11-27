@@ -1,7 +1,7 @@
 """
 ReMotion - train the 1D-CNN rep classifier.
 
-Input:  windows of shape (30 frames, 102 features) from model/dataset.py
+Input:  one sample per rep, resampled to (30 frames, 102 features) by model/dataset.py
 Output: one of CLASSES = idle / correct / incorrect / cheat
 
 The 1D convolutions slide along TIME, so the model learns movement patterns
@@ -22,10 +22,9 @@ from pathlib import Path
 import numpy as np
 import tensorflow as tf
 
-from model.dataset import CLASSES, NUM_FEATURES, load_session, make_windows
+from model.dataset import CLASSES, NUM_FEATURES, REP_SIZE, load_session, make_rep_samples
 
-WINDOW = 30
-STRIDE = 5
+WINDOW = REP_SIZE   # every rep is resampled to this many frames
 SAVE_DIR = Path("model/saved_models")
 
 
@@ -63,7 +62,7 @@ def split_sessions(pattern="data/raw/*.csv", val_fraction=0.2):
         print("Only one recording: using a time split. Record more sessions for a fair score.")
 
     def windows(parts):
-        out = [make_windows(f, l, WINDOW, STRIDE) for f, l in parts]
+        out = [make_rep_samples(f, l) for f, l in parts]
         return np.concatenate([x for x, _ in out]), np.concatenate([y for _, y in out])
 
     return (*windows(train), *windows(val))
@@ -89,9 +88,9 @@ def confusion(y_true, y_pred):
 def main(epochs=40, pattern="data/raw/*.csv"):
     tf.keras.utils.set_random_seed(42)
     X_train, y_train, X_val, y_val = split_sessions(pattern)
-    print(f"Train windows: {len(y_train)}   Validation windows: {len(y_val)}")
+    print(f"Train samples: {len(y_train)}   Validation samples: {len(y_val)}")
     if len(y_train) == 0 or len(y_val) == 0:
-        raise ValueError("Not enough labelled windows. Record longer sessions.")
+        raise ValueError("Not enough labelled reps. Record more sessions.")
 
     model = build_model()
     model.compile(optimizer="adam", loss="sparse_categorical_crossentropy",

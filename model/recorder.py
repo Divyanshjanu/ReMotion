@@ -35,6 +35,10 @@ class SessionRecorder:
         out.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.path = out / f"{exercise}_{stamp}.csv"
+        n = 2
+        while self.path.exists():   # never overwrite an earlier recording
+            self.path = out / f"{exercise}_{stamp}_{n}.csv"
+            n += 1
         self._file = open(self.path, "w", newline="")
         self._writer = csv.writer(self._file)
         self._writer.writerow(COLUMNS)

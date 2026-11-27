@@ -66,3 +66,33 @@ def test_build_dataset_combines_files(tmp_path):
     X, y = build_dataset(str(tmp_path / "*.csv"), window=30, stride=5)
     assert len(X) == len(y) == 6
     assert sorted(set(y.tolist())) == [1, 3]
+
+
+def squat_features(depth_angle, frames=40, stand=170):
+    """Fake features for one rep: knee goes from standing down to depth and back."""
+    from model.dataset import NUM_FEATURES
+    phase = np.sin(np.linspace(0, np.pi, frames))
+    knee = stand - (stand - depth_angle) * phase
+    f = np.zeros((frames, NUM_FEATURES))
+    f[:, 0] = f[:, 1] = knee / 180.0
+    return f
+
+
+def test_find_reps_and_resample():
+    from model.dataset import REP_SIZE, make_rep_samples
+    standing = squat_features(170, frames=20)
+    feats = np.concatenate([standing, squat_features(90), standing, squat_features(140), standing])
+    labels = np.array([0] * 20 + [1] * 40 + [0] * 20 + [2] * 40 + [0] * 20)
+    X, y = make_rep_samples(feats, labels)
+    reps = [lab for lab in y.tolist() if lab != 0]
+    assert reps == [1, 2]                       # one full squat, one half squat
+    assert X.shape[1:] == (REP_SIZE, X.shape[2])
+    # Every rep sample contains its deepest point
+    full = X[y.tolist().index(1)]
+    assert full[:, 0].min() * 180 < 95
+
+
+def test_short_dips_are_ignored():
+    from model.dataset import find_reps
+    knee = np.array([170] * 10 + [150] * 3 + [170] * 10, dtype=float)
+    assert find_reps(knee) == []

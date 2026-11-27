@@ -37,3 +37,24 @@ def test_trunk_upright_is_zero():
 
 def test_trunk_leaning_45_degrees():
     assert trunk_lean((0, 100), (0, 100), (100, 0), (100, 0)) == pytest.approx(45, abs=0.01)
+
+
+def test_robust_low_ignores_glitches():
+    from vision.angles import robust_low
+    rep = [170, 150, 120, 100, 95, 92, 95, 100, 120, 150, 170]
+    clean = robust_low(rep)
+    glitchy = robust_low(rep + [6.9])            # one bad frame
+    assert clean == glitchy                       # impossible value is dropped
+    assert 90 < clean < 100
+
+
+def test_robust_low_single_spike_below_floor_is_ignored():
+    from vision.angles import robust_low
+    assert robust_low([5, 10, 20]) is None
+    assert robust_low([None, None]) is None
+
+
+def test_robust_high():
+    from vision.angles import robust_high
+    lean = [3] * 30 + [80]                        # one spike
+    assert robust_high(lean) < 10

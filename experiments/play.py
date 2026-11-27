@@ -25,6 +25,7 @@ from experiments.live_cheat_detector import knee, lean
 from game.game import GameState, draw_game
 from game.levels import LevelPlan
 from model.predict import RepClassifier, live_features
+from vision.angles import robust_high, robust_low
 
 mp_pose = mp.solutions.pose
 mp_draw = mp.solutions.drawing_utils
@@ -37,6 +38,11 @@ def frame_to_surface(frame, size):
     """OpenCV BGR image -> pygame surface of the given size."""
     rgb = cv2.cvtColor(cv2.resize(frame, size), cv2.COLOR_BGR2RGB)
     return pygame.image.frombuffer(rgb.tobytes(), size, "RGB")
+
+
+def new_rep():
+    """Empty per-rep buffers for left knee, right knee and trunk lean."""
+    return {"left": [], "right": [], "trunk": []}
 
 
 def lower(a, b):
@@ -59,7 +65,7 @@ def main(goal=90.0, start=120.0, camera_index=0, patient="demo", firebase_key=No
     pygame.display.set_caption("ReMotion - Climb")
     fonts = {"small": pygame.font.SysFont(None, 26), "big": pygame.font.SysFont(None, 40)}
     clock = pygame.time.Clock()
-    rep = {"left": None, "right": None, "trunk": None}   # worst values in the rep in progress
+    rep = new_rep()          # every angle seen during the rep in progress
 
     with mp_pose.Pose(min_detection_confidence=0.5, min_tracking_confidence=0.5) as pose:
         running = True
@@ -84,17 +90,19 @@ def main(goal=90.0, start=120.0, camera_index=0, patient="demo", firebase_key=No
                 current = min(knees) if knees else None
 
                 trunk = lean(lms, w, h)
-                rep["left"], rep["right"] = lower(rep["left"], left), lower(rep["right"], right)
-                if trunk is not None:
-                    rep["trunk"] = trunk if rep["trunk"] is None else max(rep["trunk"], trunk)
+                rep["left"].append(left)
+                rep["right"].append(right)
+                rep["trunk"].append(trunk)
 
                 result = coach.update(live_features(lms, left, right, trunk), current)
                 if result:
-                    state.on_rep(result[0], lower(rep["left"], rep["right"]))
-                    log.add_rep(result[0], result[1], rep["left"], rep["right"], rep["trunk"])
-                    rep = {"left": None, "right": None, "trunk": None}
+                    # Robust values: one glitchy pose frame cannot fake a deep bend
+                    min_left, min_right = robust_low(rep["left"]), robust_low(rep["right"])
+                    state.on_rep(result[0], lower(min_left, min_right))
+                    log.add_rep(result[0], result[1], min_left, min_right, robust_high(rep["trunk"]))
+                    rep = new_rep()
                 elif current is not None and current >= 160:
-                    rep = {"left": None, "right": None, "trunk": None}   # standing: reset
+                    rep = new_rep()          # standing between reps: start fresh
 
                 if current is not None:
                     cv2.putText(frame, f"Knee {current:.0f} deg  (target {state.plan.target:.0f})",

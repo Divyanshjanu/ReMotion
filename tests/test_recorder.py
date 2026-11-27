@@ -46,3 +46,9 @@ def test_unknown_key_keeps_label(tmp_path):
 def test_file_name_starts_with_exercise(tmp_path):
     rec = SessionRecorder("knee_extension", out_dir=tmp_path)
     assert rec.close().name.startswith("knee_extension_")
+
+
+def test_two_recordings_never_overwrite(tmp_path):
+    first = SessionRecorder("squat", out_dir=tmp_path).close()
+    second = SessionRecorder("squat", out_dir=tmp_path).close()
+    assert first != second

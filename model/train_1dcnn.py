@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 import tensorflow as tf
 
+from model.augment import augment_dataset
 from model.dataset import CLASSES, NUM_FEATURES, REP_SIZE, load_session, make_rep_samples
 
 WINDOW = REP_SIZE   # every rep is resampled to this many frames
@@ -85,10 +86,13 @@ def confusion(y_true, y_pred):
     return m
 
 
-def main(epochs=40, pattern="data/raw/*.csv"):
+def main(epochs=40, pattern="data/raw/*.csv", augment_copies=5):
     tf.keras.utils.set_random_seed(42)
     X_train, y_train, X_val, y_val = split_sessions(pattern)
-    print(f"Train samples: {len(y_train)}   Validation samples: {len(y_val)}")
+    real = len(y_train)
+    X_train, y_train = augment_dataset(X_train, y_train, copies=augment_copies)
+    print(f"Train samples: {real} real + {len(y_train) - real} augmented"
+          f"   Validation samples: {len(y_val)} (real only)")
     if len(y_train) == 0 or len(y_val) == 0:
         raise ValueError("Not enough labelled reps. Record more sessions.")
 

@@ -5,6 +5,8 @@ TFLiteModel behaves like the Keras model inside RepClassifier:
     probs = model(batch)       # batch shape (n, 30, 102) -> (n, 4) probabilities
 
 It hides int8 quantization: float features go in, float probabilities come out.
+It also applies a softmax when the model outputs raw scores (the Edge TPU copy
+made by model/export_tflite.py has no softmax inside).
 Works with tflite_runtime (Raspberry Pi), ai_edge_litert, or full TensorFlow (Mac).
 """
 import platform
@@ -39,6 +41,10 @@ class TFLiteModel:
         self.interpreter.allocate_tensors()
         self.inp = self.interpreter.get_input_details()[0]
         self.out = self.interpreter.get_output_details()[0]
+        self.input_shape = tuple(self.inp["shape"])
+        # Models without a final softmax give raw scores: detect it once with a blank input
+        probe = self._run(np.zeros(self.input_shape, dtype=np.float32))
+        self.outputs_scores = bool((probe < -1e-6).any() or abs(probe.sum() - 1) > 0.05)
 
     def _quantize(self, x):
         scale, zero = self.inp["quantization"]
@@ -53,11 +59,18 @@ class TFLiteModel:
             return y.astype(np.float32)
         return (y.astype(np.float32) - zero) * scale
 
-    def predict_one(self, sample):
-        """sample shape (30, 102) -> probabilities shape (4,)"""
-        self.interpreter.set_tensor(self.inp["index"], self._quantize(sample[None]))
+    def _run(self, x):
+        self.interpreter.set_tensor(self.inp["index"], self._quantize(x))
         self.interpreter.invoke()
         return self._dequantize(self.interpreter.get_tensor(self.out["index"]))[0]
+
+    def predict_one(self, sample):
+        """sample shape (30, 102) -> probabilities shape (4,)"""
+        out = self._run(np.asarray(sample, dtype=np.float32).reshape(self.input_shape))
+        if self.outputs_scores:
+            out = np.exp(out - out.max())
+            out = out / out.sum()
+        return out
 
     def __call__(self, batch, training=False):
         """Same call style as a Keras model; the model itself takes one sample at a time."""

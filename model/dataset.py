@@ -5,6 +5,9 @@ Each frame becomes a feature vector:
   - 3 angles (left knee, right knee, trunk lean), scaled to 0..1
   - 33 landmarks (x, y, z), centred on the hips and scaled by shoulder width,
     so it does not matter where you stand or how tall you are
+  - landmark values are clipped to +-FEATURE_CLIP: one glitchy frame with a tiny
+    shoulder width could otherwise produce values in the hundreds, which ruins
+    int8 quantization for the Coral (all normal values would round to zero)
 
 Frames are then cut into overlapping windows (default 30 frames = about 1 second
 at 30 FPS). Each window gets the label that most of its frames have.
@@ -21,6 +24,8 @@ from model.recorder import ANGLE_COLUMNS, NUM_LANDMARKS
 CLASSES = ["idle", "correct", "incorrect", "cheat"]
 LEFT_HIP, RIGHT_HIP, LEFT_SHOULDER, RIGHT_SHOULDER = 23, 24, 11, 12
 NUM_FEATURES = len(ANGLE_COLUMNS) + NUM_LANDMARKS * 3
+FEATURE_CLIP = 6.0           # body points stay within about 6 shoulder widths of the hips
+MIN_SHOULDER_WIDTH = 0.02    # smaller means the shoulders were not seen properly
 
 
 def to_float(cell):
@@ -36,10 +41,10 @@ def frame_features(row):
                     for i in range(NUM_LANDMARKS)])
     hip_centre = (pts[LEFT_HIP] + pts[RIGHT_HIP]) / 2
     shoulder_width = np.linalg.norm(pts[LEFT_SHOULDER, :2] - pts[RIGHT_SHOULDER, :2])
-    if not np.isfinite(shoulder_width) or shoulder_width < 1e-6:
+    if not np.isfinite(shoulder_width) or shoulder_width < MIN_SHOULDER_WIDTH:
         pts = np.full_like(pts, np.nan)
     else:
-        pts = (pts - hip_centre) / shoulder_width
+        pts = np.clip((pts - hip_centre) / shoulder_width, -FEATURE_CLIP, FEATURE_CLIP)
 
     return np.concatenate([angles, pts.ravel()])
 

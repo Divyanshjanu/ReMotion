@@ -1,8 +1,12 @@
 """
 ReMotion - record 2D vs 3D knee angles for a report-ready comparison.
 
-Every frame saves the 2D, 3D and smoothed-3D knee angles (plus lean) to
+Every frame saves the knee angles from four methods (plus lean) to
 data/raw/compare_<date>.csv. When you press Q, it prints a statistics table.
+  2D            - flat image only
+  3D depth      - 2D keypoints + OAK-D depth at each joint
+  3D depth sm.  - the same, smoothed over 5 frames
+  MP world 3D   - MediaPipe's own learned 3D estimate (handles hidden joints)
 
 How to use:
   1. Stand straight, click the window, press C once (lean calibration).
@@ -24,12 +28,13 @@ import mediapipe as mp
 from experiments.live_cheat_detector import knee, lean
 from vision.camera import OakSource
 from vision.compare_stats import format_table, summarize
-from vision.pose3d import knee_angle_3d, landmarks_3d, trunk_lean_3d, trunk_vector_3d
+from vision.pose3d import (knee_angle_3d, landmarks_3d, trunk_lean_3d, trunk_vector_3d,
+                           world_points)
 from vision.smoothing import RollingMedian
 
 mp_pose = mp.solutions.pose
 mp_draw = mp.solutions.drawing_utils
-COLUMNS = ["frame", "l2", "r2", "t2", "l3", "r3", "t3", "l3s", "r3s", "t3s"]
+COLUMNS = ["frame", "l2", "r2", "t2", "l3", "r3", "t3", "l3s", "r3s", "t3s", "lw", "rw"]
 
 
 def r1(v):
@@ -60,6 +65,8 @@ def main(hires=False):
                        "t2": lean(lms, w, h),
                        "l3": knee_angle_3d(pts, "LEFT"), "r3": knee_angle_3d(pts, "RIGHT"),
                        "t3": trunk_lean_3d(pts, up)}
+                world = world_points(res.pose_world_landmarks)
+                row["lw"], row["rw"] = knee_angle_3d(world, "LEFT"), knee_angle_3d(world, "RIGHT")
                 row["l3s"] = smooth.update("l", row["l3"])
                 row["r3s"] = smooth.update("r", row["r3"])
                 row["t3s"] = smooth.update("t", row["t3"])

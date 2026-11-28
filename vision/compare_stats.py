@@ -16,10 +16,16 @@ def _vals(rows, key):
     return [r[key] for r in rows]
 
 
-def summarize(rows, methods=(("2D", "l2", "r2"), ("3D", "l3", "r3"), ("3D smoothed", "l3s", "r3s"))):
+DEFAULT_METHODS = (("2D", "l2", "r2"), ("3D depth", "l3", "r3"),
+                   ("3D depth sm.", "l3s", "r3s"), ("MP world 3D", "lw", "rw"))
+
+
+def summarize(rows, methods=DEFAULT_METHODS):
     """Return {method: {stat: value}} for the frames in 'rows'."""
     out = {}
     for name, lk, rk in methods:
+        if rows and lk not in rows[0]:
+            continue                      # this method was not recorded
         left, right = _vals(rows, lk), _vals(rows, rk)
         both = [(l, r) for l, r in zip(left, right) if l is not None and r is not None]
         squat = [(l, r) for l, r in both if min(l, r) < SQUAT_ANGLE]

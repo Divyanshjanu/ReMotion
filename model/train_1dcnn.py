@@ -44,7 +44,7 @@ def build_model(window=WINDOW, features=NUM_FEATURES, classes=len(CLASSES)):
     ])
 
 
-def split_sessions(pattern="data/raw/*.csv", val_fraction=0.2):
+def split_sessions(pattern="data/raw/squat_*.csv", val_fraction=0.2):
     """Return (X_train, y_train, X_val, y_val) without leaking near-duplicate windows."""
     paths = sorted(glob.glob(pattern))
     if not paths:
@@ -86,7 +86,7 @@ def confusion(y_true, y_pred):
     return m
 
 
-def main(epochs=40, pattern="data/raw/*.csv", augment_copies=5):
+def main(epochs=40, pattern="data/raw/squat_*.csv", augment_copies=5):
     tf.keras.utils.set_random_seed(42)
     X_train, y_train, X_val, y_val = split_sessions(pattern)
     real = len(y_train)

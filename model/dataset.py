@@ -81,7 +81,7 @@ def make_windows(features, labels, window=30, stride=5, min_purity=0.8):
     return np.stack(X).astype(np.float32), np.array(y)
 
 
-def build_dataset(pattern="data/raw/*.csv", window=30, stride=5):
+def build_dataset(pattern="data/raw/squat_*.csv", window=30, stride=5):
     """Load every matching CSV and return all windows: X [N, window, features], y [N]."""
     Xs, ys = [], []
     for path in sorted(glob.glob(pattern)):
@@ -170,7 +170,7 @@ def make_rep_samples(features, labels, size=REP_SIZE, idle_stride=15):
 
 if __name__ == "__main__":
     total = np.zeros(len(CLASSES), dtype=int)
-    for path in sorted(glob.glob("data/raw/*.csv")):
+    for path in sorted(glob.glob("data/raw/squat_*.csv")):
         _, y = make_rep_samples(*load_session(path))
         counts = np.bincount(y, minlength=len(CLASSES))
         total += counts

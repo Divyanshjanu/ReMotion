@@ -11,24 +11,23 @@ for the physiotherapist dashboard:  python -m cloud.dashboard.app
 Run from the ReMotion folder:
     python -m experiments.play                    # default goal 90 deg, start 120 deg
     python -m experiments.play --goal 100 --start 130 --patient divyansh
+    python -m experiments.play --camera webcam
+Press C once while standing straight (lean calibration).
 Press Q or Esc (or close the window) to quit.
 """
 import argparse
 
 import cv2
-import mediapipe as mp
 import pygame
 
 from cloud.session import SessionLog
 from cloud.upload import save_session
-from experiments.live_cheat_detector import knee, lean
 from game.game import GameState, draw_game
 from game.levels import LevelPlan
 from model.predict import RepClassifier, live_features
 from vision.angles import robust_high, robust_low
-
-mp_pose = mp.solutions.pose
-mp_draw = mp.solutions.drawing_utils
+from vision.body import BodyTracker
+from vision.camera import open_camera
 
 WINDOW_W, WINDOW_H = 1280, 540
 CAM_W = 640
@@ -50,15 +49,10 @@ def lower(a, b):
     return b if a is None else a if b is None else min(a, b)
 
 
-def main(goal=90.0, start=120.0, camera_index=0, patient="demo", firebase_key=None):
+def main(goal=90.0, start=120.0, camera="oak", patient="demo", firebase_key=None):
     coach = RepClassifier()
     state = GameState(plan=LevelPlan(start_angle=start, goal_angle=goal))
     log = SessionLog(exercise="squat", patient=patient)
-
-    cap = cv2.VideoCapture(camera_index)
-    if not cap.isOpened():
-        print("Camera not found. Try another camera index or check camera permission.")
-        return
 
     pygame.init()
     screen = pygame.display.set_mode((WINDOW_W, WINDOW_H))
@@ -67,34 +61,35 @@ def main(goal=90.0, start=120.0, camera_index=0, patient="demo", firebase_key=No
     clock = pygame.time.Clock()
     rep = new_rep()          # every angle seen during the rep in progress
 
-    with mp_pose.Pose(min_detection_confidence=0.5, min_tracking_confidence=0.5) as pose:
+    with open_camera(camera) as cam, BodyTracker() as tracker:
         running = True
         while running:
+            calibrate = False
             for event in pygame.event.get():
                 if event.type == pygame.QUIT or (
                         event.type == pygame.KEYDOWN and event.key in (pygame.K_q, pygame.K_ESCAPE)):
                     running = False
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_c:
+                    calibrate = True
 
-            ok, frame = cap.read()
-            if not ok:
+            frame, _ = cam.read()
+            if frame is None:
                 print("Could not read from camera.")
                 break
+            frame = frame.copy()
+            body = tracker.process(frame)
+            if calibrate:
+                print("Lean calibrated." if tracker.calibrate(body) else "Calibration failed.")
 
-            h, w = frame.shape[:2]
-            results = pose.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-            if results.pose_landmarks:
-                lms = results.pose_landmarks.landmark
-                mp_draw.draw_landmarks(frame, results.pose_landmarks, mp_pose.POSE_CONNECTIONS)
-                left, right = knee(lms, "LEFT", w, h), knee(lms, "RIGHT", w, h)
-                knees = [a for a in (left, right) if a is not None]
-                current = min(knees) if knees else None
+            if body is not None:
+                tracker.draw(frame, body)
+                current = body.knee
+                rep["left"].append(body.left_knee)
+                rep["right"].append(body.right_knee)
+                rep["trunk"].append(body.trunk_lean)
 
-                trunk = lean(lms, w, h)
-                rep["left"].append(left)
-                rep["right"].append(right)
-                rep["trunk"].append(trunk)
-
-                result = coach.update(live_features(lms, left, right, trunk), current)
+                result = coach.update(live_features(body.world_landmarks, body.left_knee,
+                                                    body.right_knee, body.trunk_lean), current)
                 if result:
                     # Robust values: one glitchy pose frame cannot fake a deep bend
                     min_left, min_right = robust_low(rep["left"]), robust_low(rep["right"])
@@ -107,6 +102,9 @@ def main(goal=90.0, start=120.0, camera_index=0, patient="demo", firebase_key=No
                 if current is not None:
                     cv2.putText(frame, f"Knee {current:.0f} deg  (target {state.plan.target:.0f})",
                                 (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)
+                if not tracker.calibrated:
+                    cv2.putText(frame, "Stand straight and press C", (20, 80),
+                                cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
             else:
                 cv2.putText(frame, "Step back so your full body is visible",
                             (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
@@ -116,7 +114,6 @@ def main(goal=90.0, start=120.0, camera_index=0, patient="demo", firebase_key=No
             pygame.display.flip()
             clock.tick(30)
 
-    cap.release()
     pygame.quit()
     print(f"Session: {state.steps} steps, {state.stars} stars, level {state.plan.level}, "
           f"best streak {state.best_streak}")
@@ -131,9 +128,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="ReMotion Climb game")
     parser.add_argument("--goal", type=float, default=90.0, help="physio's goal knee angle")
     parser.add_argument("--start", type=float, default=120.0, help="first, easier target")
-    parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--camera", choices=["oak", "webcam"], default="oak")
     parser.add_argument("--patient", default="demo", help="name shown on the dashboard")
     parser.add_argument("--firebase-key", default=None, help="optional Firebase key file")
     args = parser.parse_args()
-    main(goal=args.goal, start=args.start, camera_index=args.camera,
+    main(goal=args.goal, start=args.start, camera=args.camera,
          patient=args.patient, firebase_key=args.firebase_key)

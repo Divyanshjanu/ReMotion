@@ -1,9 +1,11 @@
 """
-ReMotion - record a labelled exercise session (webcam).
+ReMotion - record a labelled exercise session.
 
-Every frame is saved to data/raw/<exercise>_<date>_<time>.csv with the
-current label. Press a number key to change what you are recording:
+Every frame is saved to data/raw/<exercise>_<date>_<time>.csv with the current
+label, the knee angles and trunk lean (MediaPipe world 3D) and all 33 world
+landmarks. Keys:
 
+    C = calibrate lean (stand straight first; press once)
     0 = idle        (standing, resting, walking into place)
     1 = correct     (doing the exercise properly)
     2 = incorrect   (half reps, knees caving in, too fast)
@@ -11,70 +13,67 @@ current label. Press a number key to change what you are recording:
     Q = stop and save
 
 Run from the ReMotion folder:
-    python -m experiments.record_session squat
+    python -m experiments.record_session squat                  # OAK-D Pro
+    python -m experiments.record_session squat --camera webcam  # laptop camera
 """
-import sys
+import argparse
 
 import cv2
-import mediapipe as mp
 
-from experiments.live_cheat_detector import knee, lean
 from model.recorder import LABELS, SessionRecorder
-
-mp_pose = mp.solutions.pose
-mp_draw = mp.solutions.drawing_utils
+from vision.body import BodyTracker
+from vision.camera import open_camera
 
 LABEL_COLORS = {"idle": (200, 200, 200), "correct": (0, 255, 0),
                 "incorrect": (0, 200, 255), "cheat": (0, 0, 255)}
 
 
-def main(exercise="squat", camera_index=0):
-    cap = cv2.VideoCapture(camera_index)
-    if not cap.isOpened():
-        print("Camera not found. Try another camera index or check camera permission.")
-        return
-
+def main(exercise="squat", camera="oak"):
     recorder = SessionRecorder(exercise)
     print(f"Recording to {recorder.path}")
 
-    with mp_pose.Pose(min_detection_confidence=0.5, min_tracking_confidence=0.5) as pose:
+    with open_camera(camera) as cam, BodyTracker() as tracker:
         while True:
-            ok, frame = cap.read()
-            if not ok:
+            frame, _ = cam.read()
+            if frame is None:
                 print("Could not read from camera.")
                 break
-
+            frame = frame.copy()
             h, w = frame.shape[:2]
-            results = pose.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+            body = tracker.process(frame)
+            tracker.draw(frame, body)
 
-            if results.pose_landmarks:
-                lms = results.pose_landmarks.landmark
-                mp_draw.draw_landmarks(frame, results.pose_landmarks, mp_pose.POSE_CONNECTIONS)
-                recorder.write(lms, knee(lms, "LEFT", w, h), knee(lms, "RIGHT", w, h),
-                               lean(lms, w, h))
+            if body is not None:
+                recorder.write(body.world_landmarks, body.left_knee, body.right_knee, body.trunk_lean)
             else:
                 recorder.write(None)
 
             # Big coloured banner so you always know what label is being saved
             color = LABEL_COLORS[recorder.label]
             cv2.rectangle(frame, (0, 0), (w, 60), color, -1)
-            cv2.putText(frame, f"REC  {exercise}  |  label: {recorder.label.upper()}"
-                               f"  |  frames: {recorder.frame}",
+            cv2.putText(frame, f"REC {exercise} | {recorder.label.upper()} | frames {recorder.frame}"
+                               f"{'' if tracker.calibrated else ' | press C standing'}",
                         (20, 42), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2)
-            cv2.putText(frame, "0 idle  1 correct  2 incorrect  3 cheat  Q save",
+            cv2.putText(frame, "C calibrate  0 idle  1 correct  2 incorrect  3 cheat  Q save",
                         (20, h - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
 
             cv2.imshow("ReMotion - Recorder", frame)
             key = cv2.waitKey(1) & 0xFF
             if key == ord("q"):
                 break
-            if chr(key) in LABELS:
+            if key == ord("c"):
+                print("Lean calibrated." if tracker.calibrate(body) else
+                      "Calibration failed: stand so hips and shoulders are visible.")
+            elif chr(key) in LABELS:
                 recorder.set_label(chr(key))
 
-    cap.release()
     cv2.destroyAllWindows()
     print(f"Saved {recorder.frame} frames to {recorder.close()}")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "squat")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("exercise", nargs="?", default="squat")
+    parser.add_argument("--camera", choices=["oak", "webcam"], default="oak")
+    args = parser.parse_args()
+    main(args.exercise, args.camera)

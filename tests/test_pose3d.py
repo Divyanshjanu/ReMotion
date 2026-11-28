@@ -72,3 +72,18 @@ def test_calibration_removes_camera_tilt():
     assert trunk_lean_3d(tilted_upright) > 20                     # uncalibrated: wrong
     up = trunk_vector_3d(tilted_upright)
     assert trunk_lean_3d(tilted_upright, up) < 1                  # calibrated: upright = 0
+
+
+def test_world_points_filters_low_visibility():
+    from vision.pose3d import world_points
+
+    class LM:
+        def __init__(self, v):
+            self.x, self.y, self.z, self.visibility = 0.1, 0.2, 0.3, v
+
+    class World:
+        landmark = [LM(0.9), LM(0.2), LM(0.8)]
+
+    pts = world_points(World())
+    assert set(pts) == {0, 2}
+    assert world_points(None) == {}

@@ -89,3 +89,17 @@ def trunk_lean_3d(points, up=(0.0, -1.0, 0.0)):
     up = np.asarray(up, dtype=float)
     cos = np.dot(trunk, up) / (np.linalg.norm(trunk) * np.linalg.norm(up) + 1e-9)
     return float(np.degrees(np.arccos(np.clip(cos, -1.0, 1.0))))
+
+
+def world_points(world_landmarks, min_visibility=0.6):
+    """
+    MediaPipe's own 3D estimate (pose_world_landmarks): metres, centred on the hips.
+    It comes from a model trained on human bodies, so it can place a joint that is
+    hidden behind the body (for example the hip in a front-facing squat), which a
+    depth camera cannot see. Returns {index: 3D point} for confident joints.
+    """
+    if world_landmarks is None:
+        return {}
+    return {i: np.array([lm.x, lm.y, lm.z], dtype=float)
+            for i, lm in enumerate(world_landmarks.landmark)
+            if getattr(lm, "visibility", 1.0) >= min_visibility}

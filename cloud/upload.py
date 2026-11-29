@@ -25,12 +25,17 @@ def save_local(summary, folder=SESSIONS_DIR):
     return path
 
 
+def same_patient(a, b):
+    """Patient names match ignoring capitals and extra spaces ("Ravi " == "ravi")."""
+    return str(a or "").strip().lower() == str(b or "").strip().lower()
+
+
 def load_local(folder=SESSIONS_DIR, patient=None):
     """All saved summaries, oldest first (optionally for one patient)."""
     sessions = []
     for path in sorted(Path(folder).glob("*.json")):
         data = json.loads(path.read_text())
-        if patient is None or data.get("patient") == patient:
+        if patient is None or same_patient(data.get("patient"), patient):
             sessions.append(data)
     return sorted(sessions, key=lambda s: s.get("date", ""))
 

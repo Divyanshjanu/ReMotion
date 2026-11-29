@@ -28,6 +28,22 @@ computation itself. Either way a rep is classified in well under 1 ms, and we
 classify once per rep (about every 2 seconds). The per-frame pose model is the
 heavy part of ReMotion and is the better job for an accelerator.
 
+## Result with the world-3D squat model (2026-11-28)
+
+Model trained on the new MediaPipe world 3D recordings (2 people, 3 sessions),
+Conv -> BatchNorm -> ReLU layout. Tested on the Raspberry Pi 4 with all 331
+recorded reps (200 runs).
+
+| Model | ms / rep | Agrees with float model |
+| --- | --- | --- |
+| Pi CPU float32 | 0.25 | 100% |
+| Pi CPU int8 | 0.25 | 100% |
+| Pi CPU int8, Edge TPU layout | 0.29 | 100% |
+| Coral Edge TPU | 0.93 - 1.05 | 100% |
+
+The Coral matches the CPU on every rep. It is slower here than in the first test
+(0.5 ms) because the replacement cable connects it at USB 2 speed.
+
 ## Problems found and fixed
 
 The first Coral version agreed with the CPU on only 18.5% of reps. We fixed

@@ -30,21 +30,32 @@ SAVE_DIR = Path("model/saved_models")
 
 
 def build_model(window=WINDOW, features=NUM_FEATURES, classes=len(CLASSES)):
-    """Small 1D-CNN: two conv blocks, then global pooling and a softmax."""
+    """
+    Small 1D-CNN: two conv blocks, then global pooling and a softmax.
+
+    Each block is Conv -> BatchNorm -> ReLU. With BatchNorm before ReLU the
+    converter folds BatchNorm into the convolution weights. With BatchNorm after
+    ReLU it stays as separate MUL/ADD steps, and those gave wrong answers on the
+    Coral Edge TPU (see experiments/coral_sanity.py: b_conv_relu_bn and f_full_ours
+    fail, g_full_bn_before_relu matches the CPU exactly).
+    """
+    L = tf.keras.layers
     return tf.keras.Sequential([
         tf.keras.Input(shape=(window, features)),
-        tf.keras.layers.Conv1D(64, kernel_size=5, padding="same", activation="relu"),
-        tf.keras.layers.BatchNormalization(),
-        tf.keras.layers.MaxPooling1D(2),
-        tf.keras.layers.Conv1D(64, kernel_size=3, padding="same", activation="relu"),
-        tf.keras.layers.BatchNormalization(),
-        tf.keras.layers.GlobalAveragePooling1D(),
-        tf.keras.layers.Dropout(0.3),
-        tf.keras.layers.Dense(classes, activation="softmax"),
+        L.Conv1D(64, kernel_size=5, padding="same"),
+        L.BatchNormalization(),
+        L.ReLU(),
+        L.MaxPooling1D(2),
+        L.Conv1D(64, kernel_size=3, padding="same"),
+        L.BatchNormalization(),
+        L.ReLU(),
+        L.GlobalAveragePooling1D(),
+        L.Dropout(0.3),
+        L.Dense(classes, activation="softmax"),
     ])
 
 
-def split_sessions(pattern="data/raw/*.csv", val_fraction=0.2):
+def split_sessions(pattern="data/raw/squat_*.csv", val_fraction=0.2):
     """Return (X_train, y_train, X_val, y_val) without leaking near-duplicate windows."""
     paths = sorted(glob.glob(pattern))
     if not paths:
@@ -86,7 +97,7 @@ def confusion(y_true, y_pred):
     return m
 
 
-def main(epochs=40, pattern="data/raw/*.csv", augment_copies=5):
+def main(epochs=40, pattern="data/raw/squat_*.csv", augment_copies=5):
     tf.keras.utils.set_random_seed(42)
     X_train, y_train, X_val, y_val = split_sessions(pattern)
     real = len(y_train)
@@ -122,4 +133,10 @@ def main(epochs=40, pattern="data/raw/*.csv", augment_copies=5):
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--data", default="data/raw/squat_*.csv",
+                        help='recordings to train on (quote the pattern)')
+    parser.add_argument("--epochs", type=int, default=40)
+    args = parser.parse_args()
+    main(epochs=args.epochs, pattern=args.data)

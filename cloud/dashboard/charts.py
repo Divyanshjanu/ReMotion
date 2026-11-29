@@ -57,7 +57,8 @@ def line_chart(labels, values, color, title, unit=""):
     if not known:
         return '<p class="muted">No data yet.</p>'
     lo, hi = _nice_range(known)
-    decimals = "{:.1f}" if hi - lo < 10 else "{:.0f}"    # avoid repeated axis labels
+    span = hi - lo                                        # avoid repeated axis labels
+    decimals = "{:.2f}" if span < 1 else "{:.1f}" if span < 10 else "{:.0f}"
     parts = _frame(lo, hi, labels, decimals + unit)
     n = len(values)
     points = [(_x(i, n), _y(v, lo, hi)) for i, v in enumerate(values) if v is not None]

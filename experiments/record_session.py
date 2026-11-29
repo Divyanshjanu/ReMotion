@@ -7,6 +7,8 @@ landmarks. Keys:
 
     C = calibrate lean (stand straight first; press once)
     0 = idle        (standing, resting, walking into place)
+    C, 1, 2 and 3 work after a countdown (default 5 s), so you can walk from the
+    laptop to your spot. During the countdown frames are saved as idle.
     1 = correct     (doing the exercise properly)
     2 = incorrect   (half reps, knees caving in, too fast)
     3 = cheat       (leaning or twisting to make the rep easier)
@@ -17,6 +19,7 @@ Run from the ReMotion folder:
     python -m experiments.record_session squat --camera webcam  # laptop camera
 """
 import argparse
+import time
 
 import cv2
 
@@ -28,9 +31,11 @@ LABEL_COLORS = {"idle": (200, 200, 200), "correct": (0, 255, 0),
                 "incorrect": (0, 200, 255), "cheat": (0, 0, 255)}
 
 
-def main(exercise="squat", camera="oak"):
+def main(exercise="squat", camera="oak", delay=5.0):
     recorder = SessionRecorder(exercise)
     print(f"Recording to {recorder.path}")
+    pending, switch_at = None, 0.0     # label waiting for the countdown to finish
+    calibrate_at = None                # time to calibrate lean (after walking to the spot)
 
     with open_camera(camera) as cam, BodyTracker() as tracker:
         while True:
@@ -43,6 +48,16 @@ def main(exercise="squat", camera="oak"):
             body = tracker.process(frame)
             tracker.draw(frame, body)
 
+            if calibrate_at and time.time() >= calibrate_at:
+                ok = tracker.calibrate(body)
+                print("Lean calibrated." if ok else
+                      "Calibration failed: stand so hips and shoulders are visible, press C again.")
+                calibrate_at = None
+
+            if pending and time.time() >= switch_at:
+                recorder.set_label(pending)
+                pending = None
+
             if body is not None:
                 recorder.write(body.world_landmarks, body.left_knee, body.right_knee, body.trunk_lean)
             else:
@@ -51,7 +66,12 @@ def main(exercise="squat", camera="oak"):
             # Big coloured banner so you always know what label is being saved
             color = LABEL_COLORS[recorder.label]
             cv2.rectangle(frame, (0, 0), (w, 60), color, -1)
-            cv2.putText(frame, f"REC {exercise} | {recorder.label.upper()} | frames {recorder.frame}"
+            status = recorder.label.upper()
+            if pending:
+                status = f"GET READY: {LABELS[pending].upper()} in {switch_at - time.time():.0f}"
+            elif calibrate_at:
+                status = f"STAND STRAIGHT: calibrating in {calibrate_at - time.time():.0f}"
+            cv2.putText(frame, f"REC {exercise} | {status} | frames {recorder.frame}"
                                f"{'' if tracker.calibrated else ' | press C standing'}",
                         (20, 42), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2)
             cv2.putText(frame, "C calibrate  0 idle  1 correct  2 incorrect  3 cheat  Q save",
@@ -62,10 +82,13 @@ def main(exercise="squat", camera="oak"):
             if key == ord("q"):
                 break
             if key == ord("c"):
-                print("Lean calibrated." if tracker.calibrate(body) else
-                      "Calibration failed: stand so hips and shoulders are visible.")
+                calibrate_at = time.time() + delay
+            elif chr(key) == "0":
+                recorder.set_label("0")
+                pending = None
             elif chr(key) in LABELS:
-                recorder.set_label(chr(key))
+                recorder.set_label("0")          # idle while walking to your spot
+                pending, switch_at = chr(key), time.time() + delay
 
     cv2.destroyAllWindows()
     print(f"Saved {recorder.frame} frames to {recorder.close()}")
@@ -75,5 +98,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("exercise", nargs="?", default="squat")
     parser.add_argument("--camera", choices=["oak", "webcam"], default="oak")
+    parser.add_argument("--delay", type=float, default=5.0,
+                        help="seconds between pressing 1/2/3 and the label starting")
     args = parser.parse_args()
-    main(args.exercise, args.camera)
+    main(args.exercise, args.camera, args.delay)

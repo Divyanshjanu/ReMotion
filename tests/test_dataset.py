@@ -96,3 +96,25 @@ def test_short_dips_are_ignored():
     from model.dataset import find_reps
     knee = np.array([170] * 10 + [150] * 3 + [170] * 10, dtype=float)
     assert find_reps(knee) == []
+
+
+def test_frame_features_clips_outliers_and_rejects_tiny_shoulders():
+    from model.dataset import FEATURE_CLIP, frame_features
+    from model.recorder import ANGLE_COLUMNS, NUM_LANDMARKS
+
+    def row_with(points):
+        row = {c: "90" for c in ANGLE_COLUMNS}
+        for i, (x, y) in enumerate(points):
+            row[f"lm{i}_x"], row[f"lm{i}_y"], row[f"lm{i}_z"] = str(x), str(y), "0"
+        return row
+
+    pts = [(0.5, 0.5)] * NUM_LANDMARKS
+    pts[11], pts[12] = (0.45, 0.3), (0.55, 0.3)      # shoulder width 0.1
+    pts[23], pts[24] = (0.48, 0.6), (0.52, 0.6)      # hips
+    pts[0] = (50.0, 0.0)                              # glitch: far outside the body
+    f = frame_features(row_with(pts))
+    assert np.nanmax(np.abs(f)) <= FEATURE_CLIP
+
+    pts[11], pts[12] = (0.5, 0.3), (0.505, 0.3)      # shoulders almost on top of each other
+    f = frame_features(row_with(pts))
+    assert np.isnan(f[3:]).all() and not np.isnan(f[:3]).any()

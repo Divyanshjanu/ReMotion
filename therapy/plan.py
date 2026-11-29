@@ -94,6 +94,26 @@ def load_plan(patient_or_path, folder=PLANS_DIR):
     return PatientPlan.from_dict(json.loads(path.read_text()))
 
 
+def list_plans(folder=PLANS_DIR):
+    """All saved plans, sorted by patient name (broken files are skipped)."""
+    plans = []
+    for path in sorted(Path(folder).glob("*.json")):
+        try:
+            plans.append(PatientPlan.from_dict(json.loads(path.read_text())))
+        except (ValueError, KeyError, TypeError, json.JSONDecodeError):
+            continue
+    return plans
+
+
+def goal_progress(item, best):
+    """How far from start to goal a measured angle is, in percent (0-100), or None."""
+    if best is None:
+        return None
+    span = item.start - item.goal if item.info.lower_is_better else item.goal - item.start
+    done = item.start - best if item.info.lower_is_better else best - item.start
+    return round(max(0.0, min(100.0, 100 * done / span)))
+
+
 def parse_item(text):
     """'squat:2x10:120-90' or 'arm_raise:3x8:45-90:left' -> PlanItem."""
     parts = text.split(":")

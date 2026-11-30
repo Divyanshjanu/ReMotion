@@ -9,6 +9,8 @@ Three methods are compared on exactly the same folds:
     rule    two thresholds (knee depth, trunk lean), fitted on the training people
     1dcnn   our 1D-CNN (model/train_1dcnn.py), fixed number of epochs
     lstm    an LSTM on the same rep samples, as a deep learning comparison
+    1dcnn_pre  the same 1D-CNN, but its conv layers start from the model pretrained
+               on IntelliRehabDS (python -m model.pretrain) instead of random weights
 
 Recordings must have the person in the file name (record with --person):
     data/raw/squat_<person>_<date>_<time>.csv
@@ -136,6 +138,20 @@ def build_lstm(window, features, classes=len(CLASSES)):
     ])
 
 
+PRETRAINED = "model/saved_models/intellirehab_pretrained.keras"
+
+
+def copy_pretrained(model, path=PRETRAINED):
+    """Copy every layer except the last (the class layer) from the pretrained model."""
+    import tensorflow as tf
+    if not Path(path).exists():
+        raise FileNotFoundError(f"{path} not found: run  python -m model.pretrain  first")
+    source = tf.keras.models.load_model(path)
+    for target, src in zip(model.layers[:-1], source.layers[:-1]):
+        target.set_weights(src.get_weights())
+    return model
+
+
 def train_network(kind, X, y, epochs=30, augment_copies=5, seed=42):
     """Train on the training people only; fixed epochs (no early stopping on test data)."""
     import tensorflow as tf
@@ -144,7 +160,12 @@ def train_network(kind, X, y, epochs=30, augment_copies=5, seed=42):
     tf.keras.utils.set_random_seed(seed)
     Xa, ya = augment_dataset(X, y, copies=augment_copies, seed=seed)
     window, features = X.shape[1:]
-    model = build_model(window, features) if kind == "1dcnn" else build_lstm(window, features)
+    if kind == "lstm":
+        model = build_lstm(window, features)
+    else:
+        model = build_model(window, features)
+        if kind == "1dcnn_pre":
+            copy_pretrained(model)
     model.compile(optimizer="adam", loss="sparse_categorical_crossentropy", metrics=["accuracy"])
     model.fit(Xa, ya, epochs=epochs, batch_size=32, class_weight=class_weights(ya), verbose=0)
     return model
@@ -223,7 +244,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", default="data/raw/squat_*.csv")
     parser.add_argument("--epochs", type=int, default=30)
-    parser.add_argument("--methods", nargs="+", default=["rule", "1dcnn", "lstm"])
+    parser.add_argument("--methods", nargs="+", default=["rule", "1dcnn", "lstm"],
+                        help="add 1dcnn_pre after running python -m model.pretrain")
     parser.add_argument("--report", default="docs/person_eval.md")
     args = parser.parse_args()
     groups, results = evaluate(args.data, args.methods, args.epochs)

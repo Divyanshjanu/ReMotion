@@ -52,3 +52,13 @@ def test_two_recordings_never_overwrite(tmp_path):
     first = SessionRecorder("squat", out_dir=tmp_path).close()
     second = SessionRecorder("squat", out_dir=tmp_path).close()
     assert first != second
+
+
+def test_person_goes_into_the_file_name(tmp_path):
+    from pathlib import Path
+    from model.recorder import person_of
+    path = SessionRecorder("squat", out_dir=tmp_path, person=" Mirza ").close()
+    assert Path(path).name.startswith("squat_mirza_")
+    assert person_of(path) == "mirza"
+    assert person_of("data/raw/squat_20261128_221828.csv") is None
+    assert person_of("sit_to_stand_aseem_20261130_101010.csv") == "aseem"

@@ -15,7 +15,7 @@ landmarks. Keys:
     Q = stop and save
 
 Run from the ReMotion folder:
-    python -m experiments.record_session squat                  # OAK-D Pro
+    python -m experiments.record_session squat --person aseem   # OAK-D Pro
     python -m experiments.record_session squat --camera webcam  # laptop camera
 """
 import argparse
@@ -31,8 +31,8 @@ LABEL_COLORS = {"idle": (200, 200, 200), "correct": (0, 255, 0),
                 "incorrect": (0, 200, 255), "cheat": (0, 0, 255)}
 
 
-def main(exercise="squat", camera="oak", delay=5.0):
-    recorder = SessionRecorder(exercise)
+def main(exercise="squat", camera="oak", delay=5.0, person=None):
+    recorder = SessionRecorder(exercise, person=person)
     print(f"Recording to {recorder.path}")
     pending, switch_at = None, 0.0     # label waiting for the countdown to finish
     calibrate_at = None                # time to calibrate lean (after walking to the spot)
@@ -100,5 +100,7 @@ if __name__ == "__main__":
     parser.add_argument("--camera", choices=["oak", "webcam"], default="oak")
     parser.add_argument("--delay", type=float, default=5.0,
                         help="seconds between pressing 1/2/3 and the label starting")
+    parser.add_argument("--person", default=None,
+                        help="who is doing the exercise (goes into the file name)")
     args = parser.parse_args()
-    main(args.exercise, args.camera, args.delay)
+    main(args.exercise, args.camera, args.delay, args.person)

@@ -39,14 +39,16 @@ def frame_features(row):
 
     pts = np.array([[to_float(row[f"lm{i}_{k}"]) for k in ("x", "y", "z")]
                     for i in range(NUM_LANDMARKS)])
+    return np.concatenate([angles, landmark_features(pts)])
+
+
+def landmark_features(pts):
+    """33 x 3 points -> 99 values: centred on the hips, scaled by shoulder width, clipped."""
     hip_centre = (pts[LEFT_HIP] + pts[RIGHT_HIP]) / 2
     shoulder_width = np.linalg.norm(pts[LEFT_SHOULDER, :2] - pts[RIGHT_SHOULDER, :2])
     if not np.isfinite(shoulder_width) or shoulder_width < MIN_SHOULDER_WIDTH:
-        pts = np.full_like(pts, np.nan)
-    else:
-        pts = np.clip((pts - hip_centre) / shoulder_width, -FEATURE_CLIP, FEATURE_CLIP)
-
-    return np.concatenate([angles, pts.ravel()])
+        return np.full(pts.size, np.nan)
+    return np.clip((pts - hip_centre) / shoulder_width, -FEATURE_CLIP, FEATURE_CLIP).ravel()
 
 
 def fill_gaps(features):

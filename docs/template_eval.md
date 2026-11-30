@@ -1,0 +1,39 @@
+# Reference-rep judging (physio shows 3 correct reps, ReMotion compares)
+
+IntelliRehabDS: 2577 reps, 30 people. First 3 correct reps of each person and exercise = reference.
+
+## Seen exercises, unseen people
+
+| Method | AUC | 95% interval | Balanced accuracy | Test reps (bad) |
+| --- | --- | --- | --- | --- |
+| euclid | 0.76 | 0.67-0.84 | 0.75 | 572 (283) |
+| dtw | 0.76 | 0.66-0.83 | 0.75 | 572 (283) |
+| ce | 0.83 | 0.73-0.89 | 0.77 | 572 (283) |
+| supcon | 0.84 | 0.76-0.89 | 0.80 | 572 (283) |
+
+## Unseen exercises (exercise left out of training)
+
+| Method | AUC | 95% interval | Balanced accuracy | Test reps (bad) |
+| --- | --- | --- | --- | --- |
+| euclid | 0.67 | 0.39-0.79 | 0.65 | 100 (23) |
+| dtw | 0.67 | 0.39-0.80 | 0.64 | 100 (23) |
+| ce | 0.76 | 0.50-0.85 | 0.62 | 100 (23) |
+| supcon | 0.78 | 0.56-0.87 | 0.66 | 100 (23) |
+
+## Our squats (exercise, people and camera all new to the encoder)
+
+Bad = incorrect or cheat. Threshold for supcon fitted on IntelliRehabDS only.
+
+| Method | AUC | 95% interval | Balanced accuracy | Test reps (bad) |
+| --- | --- | --- | --- | --- |
+| euclid | 0.81 | 0.81-0.95 | - | 75 (49) |
+| dtw | 0.83 | 0.83-0.98 | - | 75 (49) |
+| supcon | 0.86 | 0.84-1.00 | 0.74 | 75 (49) |
+
+Reps per person: aradhya {'correct': 21, 'incorrect': 16, 'cheat': 17}, mirza {'correct': 11, 'incorrect': 9, 'cheat': 7}
+
+## Limits
+
+- AUC is threshold-free; balanced accuracy depends on one global distance threshold.
+- The reference is the person's own first correct reps (done with the physio), so ReMotion checks consistency with that, not an absolute standard.
+- IntelliRehabDS uses Kinect; our recordings use MediaPipe on the OAK-D.

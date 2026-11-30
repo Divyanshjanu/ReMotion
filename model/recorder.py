@@ -23,10 +23,24 @@ def blank(value):
     return "" if value is None else round(float(value), 4)
 
 
-class SessionRecorder:
-    """Writes frames to data/raw/<exercise>_<date>_<time>.csv."""
+def person_of(path):
+    """
+    Person name from a file like squat_mirza_20261128_222545.csv or
+    sit_to_stand_aseem_20261130_101010.csv (None if the name has no person).
+    """
+    from therapy.exercises import EXERCISES        # local import: avoid a cycle
+    stem = Path(path).stem
+    for key in sorted(EXERCISES, key=len, reverse=True):
+        if stem.startswith(key + "_"):
+            first = stem[len(key) + 1:].split("_")[0]
+            return None if first.isdigit() else first
+    return None
 
-    def __init__(self, exercise, out_dir="data/raw"):
+
+class SessionRecorder:
+    """Writes frames to data/raw/<exercise>_<person>_<date>_<time>.csv (person is optional)."""
+
+    def __init__(self, exercise, out_dir="data/raw", person=None):
         self.exercise = exercise
         self.label = "idle"
         self.frame = 0
@@ -34,10 +48,11 @@ class SessionRecorder:
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        self.path = out / f"{exercise}_{stamp}.csv"
+        name = f"{exercise}_{person.strip().lower()}" if person else exercise
+        self.path = out / f"{name}_{stamp}.csv"
         n = 2
         while self.path.exists():   # never overwrite an earlier recording
-            self.path = out / f"{exercise}_{stamp}_{n}.csv"
+            self.path = out / f"{name}_{stamp}_{n}.csv"
             n += 1
         self._file = open(self.path, "w", newline="")
         self._writer = csv.writer(self._file)

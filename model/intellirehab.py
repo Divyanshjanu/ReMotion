@@ -101,10 +101,16 @@ def load(folder=DEFAULT_FOLDER):
     Returns X [n, 30, 102], gesture [n], correct [n] (1 = correct, 0 = incorrect), subject [n].
     Files with label 3 (not decided) are skipped.
     """
+    data = load_table(folder)
+    return data["X"], data["gesture"], data["correct"], data["subject"]
+
+
+def load_table(folder=DEFAULT_FOLDER):
+    """Like load(), as a dict that also has 'session' and 'rep' (the order reps were done in)."""
     paths = sorted(glob.glob(str(Path(folder) / "*.txt")))
     if not paths:
         raise FileNotFoundError(f"No IntelliRehabDS files in {folder}. Unzip SkeletonData.zip into data/public/intellirehab/")
-    X, gesture, correct, subject = [], [], [], []
+    X, gesture, correct, subject, session, rep = [], [], [], [], [], []
     for path in paths:
         info = parse_name(path)
         if info["label"] not in (1, 2):
@@ -116,5 +122,8 @@ def load(folder=DEFAULT_FOLDER):
         gesture.append(info["gesture"])
         correct.append(1 if info["label"] == 1 else 0)
         subject.append(info["subject"])
+        session.append(Path(path).stem.split("_")[1])
+        rep.append(info["rep"])
     assert X[0].shape[1] == NUM_FEATURES
-    return np.stack(X), np.array(gesture), np.array(correct), np.array(subject)
+    return {"X": np.stack(X), "gesture": np.array(gesture), "correct": np.array(correct),
+            "subject": np.array(subject), "session": np.array(session), "rep": np.array(rep)}

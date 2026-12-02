@@ -2,8 +2,13 @@
 ReMotion - play the Climb game with your body.
 
 One window: camera + skeleton on the left, the game on the right.
-Every squat is judged by the trained 1D-CNN. Good reps climb the mountain;
-reaching the depth target earns stars and levels up toward the physio's goal.
+Every rep is judged by the coach (model/coach.py):
+  - if the physio recorded a reference for this patient and exercise
+    (experiments/record_reference.py), each rep is compared with it: form, plus
+    the level's target angle. Works for every exercise in therapy/exercises.py.
+  - otherwise squats fall back to the 1D-CNN trained on our recordings.
+Good reps climb the mountain; reaching the target earns stars and levels up
+toward the physio's goal.
 
 At the end, a summary (numbers only, no video) is saved to data/sessions/
 for the physiotherapist dashboard:  python -m cloud.dashboard.app
@@ -12,9 +17,9 @@ With a physiotherapist's plan (see therapy/plan.py), the game follows it:
 exercise by exercise, set by set, with a rest between sets. Only correct reps count.
 
 Run from the ReMotion folder:
-    python -m experiments.play --plan ravi        # follow data/plans/ravi.json
-    python -m experiments.play                    # free play: goal 90 deg, start 120 deg
-    python -m experiments.play --goal 100 --start 130 --patient divyansh
+    python -m experiments.play --plan ravi                 # follow data/plans/ravi.json
+    python -m experiments.play --patient ravi --exercise arm_raise --start 45 --goal 90
+    python -m experiments.play --judge cnn                 # force the 1D-CNN (squat)
     python -m experiments.play --camera webcam
 Press C once while standing straight (lean calibration).
 Press Q or Esc (or close the window) to quit.
@@ -29,9 +34,9 @@ from cloud.session import SessionLog
 from cloud.upload import save_session
 from game.game import GameState, draw_game
 from game.levels import LevelPlan
-from model.predict import RepClassifier, live_features
+from model.coach import make_coach
+from therapy.exercises import EXERCISES
 from therapy.plan import PlanItem, PlanProgress, load_plan
-from vision.angles import robust_high, robust_low
 from vision.body import BodyTracker
 from vision.camera import open_camera
 
@@ -45,31 +50,53 @@ def frame_to_surface(frame, size):
     return pygame.image.frombuffer(rgb.tobytes(), size, "RGB")
 
 
-def new_rep():
-    """Empty per-rep buffers for left knee, right knee and trunk lean."""
-    return {"left": [], "right": [], "trunk": []}
+def level_plan(item):
+    return LevelPlan(start_angle=item.start, goal_angle=item.goal,
+                     lower_is_better=item.info.lower_is_better)
 
 
-def lower(a, b):
-    """Smaller of two angles, ignoring missing values."""
-    return b if a is None else a if b is None else min(a, b)
+class Coaches:
+    """One coach per exercise, created once; the rep encoder is loaded only once."""
+
+    def __init__(self, patient, judge, strictness):
+        self.patient, self.judge, self.strictness = patient, judge, strictness
+        self.encoder, self.cache = None, {}
+
+    def get(self, item):
+        key = (item.exercise, item.side)
+        if key not in self.cache:
+            coach, reason = make_coach(item.info, self.patient, self.judge, item.side,
+                                       self.encoder, self.strictness)
+            if coach is not None and coach.kind == "reference":
+                self.encoder = coach.judge.encoder
+            print(reason)
+            self.cache[key] = coach
+        return self.cache[key]
 
 
-def main(goal=90.0, start=120.0, camera="oak", patient="demo", firebase_key=None, plan=None):
-    coach = RepClassifier()
+def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None, plan=None,
+         exercise="squat", judge="auto", strictness=1.0):
     progress = None
     if plan:
         patient_plan = load_plan(plan)
         patient = patient_plan.patient
-        for item in patient_plan.items:
-            if not item.info.ready:
-                print(f"Skipping {item.info.name}: not available yet (needs recordings + model).")
-        progress = PlanProgress(patient_plan.ready_items())
+    coaches = Coaches(patient, judge, strictness)
+    if plan:
+        usable = [i for i in patient_plan.ready_items() if coaches.get(i) is not None]
+        if not usable:
+            print("Nothing in this plan can be judged yet (see the messages above).")
+            return
+        progress = PlanProgress(usable)
         print(f"Following {patient}'s plan: {progress.status()}")
+        item = progress.item
     else:
-        progress = None
-    item = progress.item if progress else PlanItem("squat", start=start, goal=goal)
-    state = GameState(plan=LevelPlan(start_angle=item.start, goal_angle=item.goal))
+        info = EXERCISES[exercise]
+        item = PlanItem(exercise, start=info.default_start if start is None else start,
+                        goal=info.default_goal if goal is None else goal)
+        if coaches.get(item) is None:
+            return
+    coach = coaches.get(item)
+    state = GameState(plan=level_plan(item), message=f"Do a {item.info.name.lower()} to start climbing!")
     logs = {item.exercise: SessionLog(exercise=item.exercise, patient=patient)}
     goals = {item.exercise: item.goal}
     rest_until = 0.0         # time when the rest between sets ends
@@ -79,7 +106,6 @@ def main(goal=90.0, start=120.0, camera="oak", patient="demo", firebase_key=None
     pygame.display.set_caption("ReMotion - Climb")
     fonts = {"small": pygame.font.SysFont(None, 26), "big": pygame.font.SysFont(None, 40)}
     clock = pygame.time.Clock()
-    rep = new_rep()          # every angle seen during the rep in progress
 
     with open_camera(camera) as cam, BodyTracker() as tracker:
         running = True
@@ -103,29 +129,23 @@ def main(goal=90.0, start=120.0, camera="oak", patient="demo", firebase_key=None
 
             if body is not None:
                 tracker.draw(frame, body)
-                current = body.knee
-                rep["left"].append(body.left_knee)
-                rep["right"].append(body.right_knee)
-                rep["trunk"].append(body.trunk_lean)
-
-                result = coach.update(live_features(body.world_landmarks, body.left_knee,
-                                                    body.right_knee, body.trunk_lean), current)
+                result = coach.update(body, state.plan.target)
                 resting = time.time() < rest_until
                 done = progress is not None and progress.finished
                 if result and not resting and not done:
-                    # Robust values: one glitchy pose frame cannot fake a deep bend
-                    min_left, min_right = robust_low(rep["left"]), robust_low(rep["right"])
-                    state.on_rep(result[0], lower(min_left, min_right))
-                    logs[item.exercise].add_rep(result[0], result[1], min_left, min_right,
-                                                robust_high(rep["trunk"]))
-                    if progress and result[0] == "correct":
+                    state.on_rep(result.label, result.best, result.message)
+                    logs[item.exercise].add_rep(result.label, result.confidence, result.min_left,
+                                                result.min_right, result.max_trunk, best=result.best,
+                                                distance=result.distance, part=result.part)
+                    if progress and result.label == "correct":
                         event = progress.on_correct_rep()
                         if event == "set_done":
                             rest_until = time.time() + item.rest_s
                             state.message = f"Set done! Rest {item.rest_s} s"
                         elif event == "exercise_done":
                             item = progress.item
-                            state.plan = LevelPlan(start_angle=item.start, goal_angle=item.goal)
+                            coach = coaches.get(item)
+                            state.plan = level_plan(item)
                             logs.setdefault(item.exercise,
                                             SessionLog(exercise=item.exercise, patient=patient))
                             goals[item.exercise] = item.goal
@@ -134,15 +154,10 @@ def main(goal=90.0, start=120.0, camera="oak", patient="demo", firebase_key=None
                         elif event == "plan_done":
                             state.message = "Plan complete! Great work"
                             state.flash = "level"
-                    rep = new_rep()
-                elif result:
-                    rep = new_rep()
-                elif current is not None and current >= 160:
-                    rep = new_rep()          # standing between reps: start fresh
 
-                if current is not None:
-                    cv2.putText(frame, f"Knee {current:.0f} deg  (target {state.plan.target:.0f})",
-                                (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 0), 2)
+                if coach.angle is not None:
+                    cv2.putText(frame, f"{item.info.angle} {coach.angle:.0f} deg  (target {state.plan.target:.0f})",
+                                (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 255, 0), 2)
                 if not tracker.calibrated:
                     cv2.putText(frame, "Stand straight and press C", (20, 80),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
@@ -166,26 +181,34 @@ def main(goal=90.0, start=120.0, camera="oak", patient="demo", firebase_key=None
     pygame.quit()
     print(f"Session: {state.steps} steps, {state.stars} stars, level {state.plan.level}, "
           f"best streak {state.best_streak}")
-    print("Reps:", coach.summary())
 
     if progress:
         print(progress.status())
-    for exercise, log in logs.items():
+    for name, log in logs.items():
         if not log.reps:
             continue
-        summary = log.summary(level=state.plan.level, steps=state.steps, goal_angle=goals[exercise])
+        summary = log.summary(level=state.plan.level, steps=state.steps, goal_angle=goals[name])
+        print(f"{name}: {summary['reps_correct']} correct, {summary['reps_incorrect']} incorrect, "
+              f"{summary['reps_form']} form, {summary['reps_cheat']} cheat")
         path, doc_id = save_session(summary, firebase_key)
-        print(f"Saved {exercise} summary to {path}" + (f" and Firebase ({doc_id})" if doc_id else ""))
+        print(f"Saved {name} summary to {path}" + (f" and Firebase ({doc_id})" if doc_id else ""))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="ReMotion Climb game")
-    parser.add_argument("--goal", type=float, default=90.0, help="physio's goal knee angle")
-    parser.add_argument("--start", type=float, default=120.0, help="first, easier target")
+    parser.add_argument("--exercise", choices=list(EXERCISES), default="squat",
+                        help="free play exercise (ignored with --plan)")
+    parser.add_argument("--goal", type=float, default=None, help="physio's goal angle")
+    parser.add_argument("--start", type=float, default=None, help="first, easier target")
     parser.add_argument("--camera", choices=["oak", "webcam"], default="oak")
     parser.add_argument("--patient", default="demo", help="name shown on the dashboard")
     parser.add_argument("--firebase-key", default=None, help="optional Firebase key file")
     parser.add_argument("--plan", default=None, help="patient name or plan file from therapy.plan")
+    parser.add_argument("--judge", choices=["auto", "reference", "cnn"], default="auto",
+                        help="auto: physio reference if recorded, else the 1D-CNN (squat)")
+    parser.add_argument("--strictness", type=float, default=1.0,
+                        help="above 1 = stricter form check, below 1 = more forgiving")
     args = parser.parse_args()
-    main(goal=args.goal, start=args.start, camera=args.camera,
-         patient=args.patient, firebase_key=args.firebase_key, plan=args.plan)
+    main(goal=args.goal, start=args.start, camera=args.camera, patient=args.patient,
+         firebase_key=args.firebase_key, plan=args.plan, exercise=args.exercise,
+         judge=args.judge, strictness=args.strictness)

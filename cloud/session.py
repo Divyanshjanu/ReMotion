@@ -10,15 +10,26 @@ from vision.angles import symmetry_index
 
 
 class SessionLog:
-    def __init__(self, exercise="squat", patient="demo"):
+    def __init__(self, exercise="squat", patient="demo", lower_is_better=None):
         self.exercise = exercise
+        if lower_is_better is None:
+            from therapy.exercises import EXERCISES
+            lower_is_better = EXERCISES[exercise].lower_is_better if exercise in EXERCISES else True
+        self.lower_is_better = lower_is_better
         self.patient = patient
         self.started = datetime.now()
         self.reps = []
 
-    def add_rep(self, label, confidence, min_left=None, min_right=None, max_trunk=None):
-        """Store one classified rep with its deepest left/right knee angle and worst lean."""
+    def add_rep(self, label, confidence, min_left=None, min_right=None, max_trunk=None,
+                best=None, distance=None, part=None):
+        """
+        Store one judged rep: deepest left/right knee, worst lean, and for any exercise
+        its best angle ('best'), distance to the physio's reference and the body part to fix.
+        """
         self.reps.append({
+            "best": None if best is None else round(float(best), 1),
+            "distance": None if distance is None else round(float(distance), 3),
+            "part": part,
             "label": label,
             "confidence": round(float(confidence), 3),
             "min_left": None if min_left is None else round(float(min_left), 1),
@@ -32,8 +43,12 @@ class SessionLog:
         good = [r for r in counted if r["label"] == "correct"]
 
         def deepest(rep):
+            if rep.get("best") is not None:
+                return rep["best"]
             sides = [v for v in (rep["min_left"], rep["min_right"]) if v is not None]
             return min(sides) if sides else None
+
+        pick = min if self.lower_is_better else max
 
         depths = [d for d in (deepest(r) for r in good) if d is not None]
         sym = [symmetry_index(r["min_left"], r["min_right"]) for r in good
@@ -48,7 +63,8 @@ class SessionLog:
             "reps_correct": len(good),
             "reps_incorrect": sum(r["label"] == "incorrect" for r in counted),
             "reps_cheat": sum(r["label"] == "cheat" for r in counted),
-            "best_depth": min(depths) if depths else None,
+            "reps_form": sum(r["label"] == "form" for r in counted),
+            "best_depth": pick(depths) if depths else None,
             "avg_depth": round(sum(depths) / len(depths), 1) if depths else None,
             "avg_symmetry_gap": round(sum(sym) / len(sym), 1) if sym else None,
             "level": level,

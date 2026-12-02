@@ -5,9 +5,11 @@ Every exercise the physiotherapist can prescribe is described here once:
 which joint angle is measured, which way is "better", sensible start/goal
 angles, and what correct / incorrect / cheat look like.
 
-'ready' says whether a trained model exists for it. Only squats are ready now;
-the others are planned (they need recordings first, then one training run each).
-Adding an exercise = record it, train its model, set ready=True here.
+Every exercise works with a physio reference (experiments/record_reference.py):
+the physio records 3 correct reps for the patient, and each later rep is compared
+with them by the rep encoder (model/embedding.py). No training per exercise.
+'rep_threshold' is where a rep starts: the angle has left the resting position.
+Squats also work without a reference (the 1D-CNN trained on our recordings).
 """
 from dataclasses import dataclass
 
@@ -25,7 +27,22 @@ class Exercise:
     correct: str
     incorrect: str
     cheat: str
-    ready: bool = False
+    rep_threshold: float     # a rep is in progress while the angle is past this value
+    ready: bool = True
+    has_cnn: bool = False    # a trained 1D-CNN exists (squat only)
+
+    def in_rep(self, value):
+        """Has the body moved far enough from rest to be inside a rep?"""
+        if value is None:
+            return False
+        return value < self.rep_threshold if self.lower_is_better else value > self.rep_threshold
+
+    def better(self, values):
+        """Best value of a rep in this exercise's direction (deepest knee, highest arm)."""
+        known = [v for v in values if v is not None]
+        if not known:
+            return None
+        return min(known) if self.lower_is_better else max(known)
 
     def reached(self, value, target):
         """Did this rep reach the target angle?"""
@@ -43,22 +60,23 @@ EXERCISES = {
         key="squat", name="Squat", body_part="knee and hip", angle="knee",
         lower_is_better=True, default_start=120, default_goal=90, one_side=False,
         correct="slow and deep, back straight", incorrect="only half way down or too fast",
-        cheat="chest leans far forward", ready=True),
+        cheat="chest leans far forward", rep_threshold=160, has_cnn=True),
     "sit_to_stand": Exercise(
         key="sit_to_stand", name="Sit to stand", body_part="knee and hip", angle="knee",
         lower_is_better=False, default_start=150, default_goal=170, one_side=False,
         correct="stand up fully without the hands", incorrect="only half way up or dropping back",
-        cheat="pushing up with the hands"),
+        cheat="pushing up with the hands", rep_threshold=120),
     "side_leg_raise": Exercise(
         key="side_leg_raise", name="Side leg raise", body_part="hip", angle="hip abduction",
         lower_is_better=False, default_start=15, default_goal=35, one_side=True,
         correct="straight leg out to the side, body upright", incorrect="leg barely lifts or bends",
-        cheat="leaning the body to the other side"),
+        cheat="leaning the body to the other side", rep_threshold=12),
     "arm_raise": Exercise(
         key="arm_raise", name="Arm raise to the side", body_part="shoulder",
         angle="shoulder abduction", lower_is_better=False, default_start=45, default_goal=90,
         one_side=True, correct="straight arm out to the side, slowly",
-        incorrect="only half way up or bent elbow", cheat="leaning sideways or shrugging"),
+        incorrect="only half way up or bent elbow", cheat="leaning sideways or shrugging",
+        rep_threshold=30),
 }
 
 

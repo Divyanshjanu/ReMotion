@@ -64,6 +64,10 @@ class TFLiteModel:
         self.interpreter.invoke()
         return self._dequantize(self.interpreter.get_tensor(self.out["index"]))[0]
 
+    def raw_one(self, sample):
+        """sample -> the model's output as it is (no softmax), e.g. an embedding."""
+        return self._run(np.asarray(sample, dtype=np.float32).reshape(self.input_shape))
+
     def predict_one(self, sample):
         """sample shape (30, 102) -> probabilities shape (4,)"""
         out = self._run(np.asarray(sample, dtype=np.float32).reshape(self.input_shape))

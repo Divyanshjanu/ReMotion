@@ -16,6 +16,7 @@ MESSAGES = {
     "correct": "Great rep! +1 step",
     "incorrect": "Go a little deeper",
     "cheat": "Keep your back straight",
+    "form": "Check your form",
 }
 
 
@@ -29,13 +30,13 @@ class GameState:
     message: str = "Do a squat to start climbing!"
     flash: str = ""         # "good", "bad" or "level" for a short colour flash
 
-    def on_rep(self, label, min_knee=None):
-        """Apply one classified rep to the game."""
+    def on_rep(self, label, best=None, message=None):
+        """Apply one judged rep to the game. 'message' overrides the default text."""
         if label == "idle":
             return
         if label != "correct":
             self.streak = 0
-            self.message = MESSAGES.get(label, "")
+            self.message = message or MESSAGES.get(label, "")
             self.flash = "bad"
             return
 
@@ -45,14 +46,14 @@ class GameState:
         self.message = MESSAGES["correct"]
         self.flash = "good"
 
-        on_target = min_knee is not None and min_knee <= self.plan.target
+        on_target = self.plan.reached(best)
         if on_target:
             self.stars += 1
-        if self.plan.record_rep(min_knee):
+        if self.plan.record_rep(best):
             self.message = f"LEVEL {self.plan.level}! New target {self.plan.target:.0f} deg"
             self.flash = "level"
         elif self.plan.goal_reached and on_target:
-            self.message = "Goal depth reached! Amazing"
+            self.message = "Goal reached! Amazing"
 
 
 # ---------------------------------------------------------------------------

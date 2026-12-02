@@ -22,6 +22,8 @@ from pathlib import Path
 import numpy as np
 
 ENCODER_PATH = Path("model/saved_models/rep_encoder.keras")
+ENCODER_TFLITE = ENCODER_PATH.with_suffix(".tflite")     # for the Raspberry Pi (no full TensorFlow)
+DEFAULT_THRESHOLD = 0.5
 EMBED_SIZE = 64
 
 
@@ -88,6 +90,43 @@ def nearest_distance(z, reference):
     return np.min(np.linalg.norm(z[:, None, :] - reference[None, :, :], axis=2), axis=1)
 
 
+def export_tflite(encoder, path=ENCODER_TFLITE):
+    """Float TFLite copy of the encoder, so the Pi can run it with ai-edge-litert."""
+    from model.export_tflite import to_float
+    Path(path).write_bytes(to_float(encoder))
+    return path
+
+
+class Encoder:
+    """Embeds reps with the Keras encoder (Mac) or its TFLite copy (Pi). Call it like embed()."""
+
+    def __init__(self, keras_path=ENCODER_PATH, tflite_path=ENCODER_TFLITE):
+        self.keras = self.lite = None
+        try:
+            import tensorflow  # noqa: F401  (full TensorFlow available: use Keras)
+            self.keras = load_encoder(keras_path)
+        except ImportError:
+            from model.tflite_model import TFLiteModel
+            if not Path(tflite_path).exists():
+                raise FileNotFoundError(f"{tflite_path} not found: copy it from the Mac (python -m model.embedding)")
+            self.lite = TFLiteModel(tflite_path)
+        self.threshold = threshold_from(keras_path.with_suffix(".json"))
+
+    def __call__(self, X):
+        if self.keras is not None:
+            return embed(self.keras, X)
+        z = np.stack([self.lite.raw_one(x) for x in X])
+        return z / np.maximum(np.linalg.norm(z, axis=1, keepdims=True), 1e-8)
+
+
+def threshold_from(info_path):
+    """Distance threshold saved by model/template_eval.py, or the default."""
+    try:
+        return float(json.loads(Path(info_path).read_text())["threshold"])
+    except (FileNotFoundError, KeyError, ValueError):
+        return DEFAULT_THRESHOLD
+
+
 def load_encoder(path=ENCODER_PATH):
     import tensorflow as tf
     if not Path(path).exists():
@@ -103,10 +142,12 @@ def main(folder, epochs):
     encoder = train_encoder(X, targets(gesture, correct), epochs=epochs, verbose=True)
     ENCODER_PATH.parent.mkdir(parents=True, exist_ok=True)
     encoder.save(ENCODER_PATH)
+    export_tflite(encoder)
     ENCODER_PATH.with_suffix(".json").write_text(json.dumps(
         {"trained_on": "IntelliRehabDS (Miron et al. 2021), CC BY 4.0", "reps": int(len(X)),
-         "people": len(set(subject)), "epochs": epochs, "loss": "supervised contrastive"}, indent=2))
-    print(f"Saved {ENCODER_PATH}")
+         "people": len(set(subject)), "epochs": epochs, "loss": "supervised contrastive",
+         "threshold": threshold_from(ENCODER_PATH.with_suffix(".json"))}, indent=2))
+    print(f"Saved {ENCODER_PATH} and {ENCODER_TFLITE}")
 
 
 if __name__ == "__main__":
@@ -114,5 +155,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", default=intellirehab.DEFAULT_FOLDER)
     parser.add_argument("--epochs", type=int, default=30)
+    parser.add_argument("--export-only", action="store_true",
+                        help="only write the .tflite copy of the saved encoder (for the Pi)")
     args = parser.parse_args()
-    main(args.data, args.epochs)
+    if args.export_only:
+        print(f"Saved {export_tflite(load_encoder())}")
+    else:
+        main(args.data, args.epochs)

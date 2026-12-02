@@ -168,7 +168,7 @@ class PlanProgress:
 def describe(plan):
     lines = [f"Plan for {plan.patient} (injured side: {plan.injured_side}, created {plan.created})"]
     for n, i in enumerate(plan.items, 1):
-        ready = "" if i.info.ready else "   [not available yet: needs recordings + model]"
+        ready = "" if i.info.ready else "   [not available yet]"
         lines.append(f"  {n}. {i.info.name}: {i.sets} x {i.reps}, {i.info.angle} "
                      f"{i.start:.0f} -> {i.goal:.0f} deg, side {i.side}{ready}")
     if plan.notes:
@@ -199,4 +199,4 @@ if __name__ == "__main__":
     else:
         for e in EXERCISES.values():
             print(f"{e.key:15s} {e.name:24s} {e.body_part:12s} "
-                  f"{'ready' if e.ready else 'needs recordings'}")
+                  f"{'ready' if e.ready else 'not available yet'}")

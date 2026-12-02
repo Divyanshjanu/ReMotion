@@ -33,7 +33,7 @@ from pathlib import Path
 import numpy as np
 
 from model import intellirehab
-from model.embedding import ENCODER_PATH, embed, load_encoder, nearest_distance, train_encoder
+from model.embedding import ENCODER_PATH, embed, export_tflite, load_encoder, nearest_distance, train_encoder
 from model.pretrain import targets
 
 REF_REPS = 3
@@ -258,6 +258,7 @@ def main(folder, pattern, methods, epochs, report_path):
         is_correct = data["correct"] == 1
         encoder = train_encoder(data["X"], targets(data["gesture"], data["correct"]), epochs=epochs)
         encoder.save(ENCODER_PATH)
+        export_tflite(encoder)
         groups = reference_groups(keys, order, is_correct)
         score, _ = score_groups(groups, data["X"], embed(encoder, data["X"]), "emb")
         threshold = fit_threshold(score, np.concatenate([~is_correct[t] for _, t in groups]))

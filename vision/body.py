@@ -6,6 +6,8 @@ from MediaPipe's world 3D landmarks (the method that won our evaluation, see
 docs/evaluation.md):
     left_knee, right_knee   knee angles in degrees
     trunk_lean              trunk tilt from upright, in degrees (calibrate with C)
+    shoulder_twist          shoulder line turned away from square, in degrees
+                            (relative to the calibrated standing pose)
 
 Usage:
     tracker = BodyTracker()
@@ -18,7 +20,8 @@ from dataclasses import dataclass
 import cv2
 import mediapipe as mp
 
-from vision.pose3d import knee_angle_3d, trunk_lean_3d, trunk_vector_3d, world_points
+from vision.pose3d import (knee_angle_3d, shoulder_twist_3d, trunk_lean_3d, trunk_vector_3d,
+                           world_points)
 
 mp_pose = mp.solutions.pose
 mp_draw = mp.solutions.drawing_utils
@@ -34,6 +37,7 @@ class Body:
     right_knee: float | None
     trunk_lean: float | None
     results: object              # raw MediaPipe result
+    shoulder_twist: float | None = None
 
     @property
     def knee(self):
@@ -47,6 +51,7 @@ class BodyTracker:
         self.pose = mp_pose.Pose(min_detection_confidence=min_detection,
                                   min_tracking_confidence=min_tracking)
         self.up = DEFAULT_UP
+        self.twist0 = 0.0            # shoulder twist while standing (set by calibrate)
         self.calibrated = False
 
     def process(self, bgr):
@@ -54,21 +59,26 @@ class BodyTracker:
         if not res.pose_landmarks or not res.pose_world_landmarks:
             return None
         pts = world_points(res.pose_world_landmarks)
+        twist = shoulder_twist_3d(pts)
         return Body(image_landmarks=res.pose_landmarks,
                     world_landmarks=list(res.pose_world_landmarks.landmark),
                     left_knee=knee_angle_3d(pts, "LEFT"),
                     right_knee=knee_angle_3d(pts, "RIGHT"),
                     trunk_lean=trunk_lean_3d(pts, self.up),
-                    results=res)
+                    results=res,
+                    shoulder_twist=None if twist is None else abs(twist - self.twist0))
 
     def calibrate(self, body):
         """Remember the current trunk direction as upright (0 degrees). Returns True on success."""
         if body is None:
             return False
-        ref = trunk_vector_3d(world_points(body.results.pose_world_landmarks))
+        pts = world_points(body.results.pose_world_landmarks)
+        ref = trunk_vector_3d(pts)
         if ref is None:
             return False
+        twist = shoulder_twist_3d(pts)
         self.up, self.calibrated = tuple(ref), True
+        self.twist0 = twist if twist is not None else 0.0
         return True
 
     @staticmethod

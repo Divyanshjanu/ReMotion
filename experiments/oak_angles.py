@@ -36,7 +36,7 @@ def put(img, text, x, y, color, scale=0.6):
 
 
 def main():
-    with open_camera("oak") as cam, mp_pose.Pose(min_detection_confidence=0.5,
+    with open_camera("oak", enable_depth=True) as cam, mp_pose.Pose(min_detection_confidence=0.5,
                                                   min_tracking_confidence=0.5) as pose:
         print("Camera intrinsics (fx, fy, cx, cy):", [round(v, 1) for v in cam.intrinsics])
         up = (0.0, -1.0, 0.0)          # assume a level camera until calibrated

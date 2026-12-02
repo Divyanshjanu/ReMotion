@@ -29,17 +29,41 @@ def live_features(landmarks, left_knee, right_knee, trunk):
     return frame_features(row)
 
 
+TFLITE_PATH = MODEL_PATH.parent / "remotion_1dcnn_float.tflite"   # made by model/export_tflite.py
+
+
+class ModelUnavailable(RuntimeError):
+    """No usable 1D-CNN on this machine (friendly message for the user)."""
+
+
+def load_classifier(model_path=None, tflite_path=None):
+    """
+    The trained 1D-CNN: the Keras model when TensorFlow is installed (Mac), otherwise
+    its float TFLite copy (Raspberry Pi, ai-edge-litert only). Same answers either way
+    (tests/test_tflite.py checks that).
+    """
+    model_path = Path(model_path or MODEL_PATH)
+    tflite_path = Path(tflite_path or TFLITE_PATH)
+    try:
+        import tensorflow as tf
+    except ImportError:
+        tf = None
+    if tf is not None and Path(model_path).exists():
+        return tf.keras.models.load_model(model_path)
+    if Path(tflite_path).exists():
+        from model.tflite_model import TFLiteModel
+        return TFLiteModel(tflite_path)
+    raise ModelUnavailable(
+        f"No 1D-CNN usable here: need {model_path} with TensorFlow, or {tflite_path} "
+        "(make it on the Mac with python -m model.export_tflite and copy it over). "
+        "Or record a physio reference for this patient: python -m experiments.record_reference")
+
+
 class RepClassifier:
     """Detects reps from the knee angle and classifies each finished rep."""
 
-    def __init__(self, model=None, model_path=MODEL_PATH):
-        if model is None:
-            import tensorflow as tf   # imported here so tests can pass a fake model
-            if not Path(model_path).exists():
-                raise FileNotFoundError(
-                    f"No trained model at {model_path}. Run: python -m model.train_1dcnn")
-            model = tf.keras.models.load_model(model_path)
-        self.model = model
+    def __init__(self, model=None, model_path=None):
+        self.model = model if model is not None else load_classifier(model_path)
         self.frames = []          # features of the rep in progress
         self.last_good = None     # last feature vector, to fill gaps
         self.results = []         # (label, confidence) for every finished rep

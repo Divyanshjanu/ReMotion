@@ -20,6 +20,7 @@ Run from the ReMotion folder:
     python -m experiments.play --plan ravi                 # follow data/plans/ravi.json
     python -m experiments.play --patient ravi --exercise arm_raise --start 45 --goal 90
     python -m experiments.play --judge cnn                 # force the 1D-CNN (squat)
+    python -m experiments.play --depth-check               # OAK-D: show distance (1.5-3.0 m is good)
     python -m experiments.play --camera webcam
     python -m experiments.play --headless --patient ravi --exercise arm_raise   # Pi without a screen
 Press C once while standing straight (lean calibration).
@@ -45,6 +46,7 @@ from therapy.exercises import EXERCISES
 from therapy.plan import PlanItem, PlanProgress, load_plan
 from vision.body import BodyTracker
 from vision.camera import open_camera
+from vision.distance import distance_hint, user_distance_m
 
 WINDOW_W, WINDOW_H = 1280, 540
 CAM_W = 640
@@ -81,7 +83,8 @@ class Coaches:
 
 
 def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None, plan=None,
-         exercise="squat", judge="auto", strictness=1.0, headless=False, delay=5.0):
+         exercise="squat", judge="auto", strictness=1.0, headless=False, delay=5.0,
+         depth_check=False):
     progress = None
     if plan:
         patient_plan = load_plan(plan)
@@ -126,7 +129,9 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
     speed = {"t0": time.time(), "frames": 0, "judge_ms": []}
     rep_no = 0
 
-    with open_camera(camera) as cam, BodyTracker() as tracker:
+    # Stereo depth is only switched on for the distance check; otherwise the OAK-D
+    # sends colour frames only (MediaPipe's 3D landmarks are used for all angles).
+    with open_camera(camera, enable_depth=depth_check) as cam, BodyTracker() as tracker:
         running = True
         while running:
           try:
@@ -148,7 +153,7 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
                 calibrate, calibrate_at, started = True, None, True
                 print("Go! Reps count now.")
 
-            frame, _ = cam.read()
+            frame, depth = cam.read()
             if frame is None:
                 print("Could not read from camera.")
                 break
@@ -198,6 +203,10 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
                 if coach.angle is not None:
                     cv2.putText(frame, f"{item.info.angle} {coach.angle:.0f} deg  (target {state.plan.target:.0f})",
                                 (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 255, 0), 2)
+                if depth is not None:
+                    hint, ok = distance_hint(user_distance_m(depth, body.image_landmarks))
+                    cv2.putText(frame, hint, (frame.shape[1] - 330, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
+                                (0, 255, 0) if ok else (0, 0, 255), 2)
                 if not tracker.calibrated:
                     cv2.putText(frame, "Stand straight and press C", (20, 80),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
@@ -273,7 +282,10 @@ if __name__ == "__main__":
     parser.add_argument("--headless", action="store_true",
                         help="no window (Pi without a screen): print reps and speed instead")
     parser.add_argument("--delay", type=float, default=5.0, help="headless: seconds before calibrating")
+    parser.add_argument("--depth-check", action="store_true",
+                        help="OAK-D: turn on stereo depth to show if you stand 1.5-3.0 m away")
     args = parser.parse_args()
     main(goal=args.goal, start=args.start, camera=args.camera, patient=args.patient,
          firebase_key=args.firebase_key, plan=args.plan, exercise=args.exercise,
-         judge=args.judge, strictness=args.strictness, headless=args.headless, delay=args.delay)
+         judge=args.judge, strictness=args.strictness, headless=args.headless, delay=args.delay,
+         depth_check=args.depth_check)

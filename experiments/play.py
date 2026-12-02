@@ -106,7 +106,8 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
             return
     coach = coaches.get(item)
     state = GameState(plan=level_plan(item), message=f"Do a {item.info.name.lower()} to start climbing!")
-    logs = {item.exercise: SessionLog(exercise=item.exercise, patient=patient)}
+    logs = {item.exercise: SessionLog(exercise=item.exercise, patient=patient,
+                                      side=item.side if item.side != "both" else getattr(coach, "side", None))}
     goals = {item.exercise: item.goal}
     rest_until = 0.0         # time when the rest between sets ends
 
@@ -181,7 +182,8 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
                               f"{extra}  -> {state.message}")
                     logs[item.exercise].add_rep(result.label, result.confidence, result.min_left,
                                                 result.min_right, result.max_trunk, best=result.best,
-                                                distance=result.distance, part=result.part)
+                                                distance=result.distance, part=result.part,
+                                                best_left=result.best_left, best_right=result.best_right)
                     if progress and result.label == "correct":
                         event = progress.on_correct_rep()
                         if event == "set_done":
@@ -192,7 +194,9 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
                             coach = coaches.get(item)
                             state.plan = level_plan(item)
                             logs.setdefault(item.exercise,
-                                            SessionLog(exercise=item.exercise, patient=patient))
+                                            SessionLog(exercise=item.exercise, patient=patient,
+                                                       side=item.side if item.side != "both"
+                                                       else getattr(coach, "side", None)))
                             goals[item.exercise] = item.goal
                             rest_until = time.time() + item.rest_s
                             state.message = f"Next: {item.info.name}. Rest {item.rest_s} s"

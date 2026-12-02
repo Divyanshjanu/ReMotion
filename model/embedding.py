@@ -81,7 +81,10 @@ def embed(encoder, X):
     """Reps -> unit-length embeddings [n, 64]."""
     if len(X) == 0:
         return np.empty((0, EMBED_SIZE), dtype=np.float32)
-    z = np.asarray(encoder(np.asarray(X, dtype=np.float32), training=False))
+    import warnings
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="The structure of `inputs`")
+        z = np.asarray(encoder(np.asarray(X, dtype=np.float32), training=False))
     return z / np.maximum(np.linalg.norm(z, axis=1, keepdims=True), 1e-8)
 
 

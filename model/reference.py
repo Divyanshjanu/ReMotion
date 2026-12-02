@@ -83,6 +83,7 @@ class RepSegmenter:
         self.min_frames = min_frames
         self.frames, self.angles = [], []
         self.last_good = None
+        self.ignored = 0
 
     def update(self, features, angle):
         """Feed one frame. Returns (rep [30, 102], best angle) when a rep has just ended."""
@@ -99,7 +100,11 @@ class RepSegmenter:
             return None
         done = None
         if len(self.frames) >= self.min_frames:
-            done = (resample(np.stack(self.frames)).astype(np.float32), self._best())
+            best = self._best()
+            if self.exercise.plausible(best):
+                done = (resample(np.stack(self.frames)).astype(np.float32), best)
+            else:
+                self.ignored += 1             # noise or a misread pose, not a rep
         self.frames, self.angles = [], []
         return done
 
@@ -109,6 +114,18 @@ class RepSegmenter:
         if values.size == 0:
             return None
         return float(np.percentile(values, 10 if self.exercise.lower_is_better else 90))
+
+
+def consistent(peaks, tolerance=25.0):
+    """
+    Index of a reference rep that is far from the others (|peak - median| > tolerance),
+    or None if they agree. The physio's reference reps should all look alike.
+    """
+    if len(peaks) < 3:
+        return None
+    gaps = np.abs(np.asarray(peaks, dtype=float) - np.median(peaks))
+    worst = int(np.argmax(gaps))
+    return worst if gaps[worst] > tolerance else None
 
 
 def worst_part(rep, reference_rep):

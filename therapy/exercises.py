@@ -28,6 +28,8 @@ class Exercise:
     incorrect: str
     cheat: str
     rep_threshold: float     # a rep is in progress while the angle is past this value
+    min_peak: float = None   # a rep must at least reach this (else it was noise, not a rep)
+    max_peak: float = None   # ... and cannot go past this (else the pose was misread)
     ready: bool = True
     has_cnn: bool = False    # a trained 1D-CNN exists (squat only)
 
@@ -36,6 +38,13 @@ class Exercise:
         if value is None:
             return False
         return value < self.rep_threshold if self.lower_is_better else value > self.rep_threshold
+
+    def plausible(self, best):
+        """Is this best angle a real rep, not tracking noise or a misread pose?"""
+        if best is None:
+            return False
+        lo, hi = sorted(v for v in (self.min_peak, self.max_peak))
+        return lo <= best <= hi
 
     def better(self, values):
         """Best value of a rep in this exercise's direction (deepest knee, highest arm)."""
@@ -60,23 +69,25 @@ EXERCISES = {
         key="squat", name="Squat", body_part="knee and hip", angle="knee",
         lower_is_better=True, default_start=120, default_goal=90, one_side=False,
         correct="slow and deep, back straight", incorrect="only half way down or too fast",
-        cheat="chest leans far forward", rep_threshold=160, has_cnn=True),
+        cheat="chest leans far forward", rep_threshold=160, min_peak=150, max_peak=40, has_cnn=True),
     "sit_to_stand": Exercise(
         key="sit_to_stand", name="Sit to stand", body_part="knee and hip", angle="knee",
         lower_is_better=False, default_start=150, default_goal=170, one_side=False,
         correct="stand up fully without the hands", incorrect="only half way up or dropping back",
-        cheat="pushing up with the hands", rep_threshold=120),
+        cheat="pushing up with the hands", rep_threshold=120,
+        min_peak=140, max_peak=185),
     "side_leg_raise": Exercise(
         key="side_leg_raise", name="Side leg raise", body_part="hip", angle="hip abduction",
         lower_is_better=False, default_start=15, default_goal=35, one_side=True,
         correct="straight leg out to the side, body upright", incorrect="leg barely lifts or bends",
-        cheat="leaning the body to the other side", rep_threshold=12),
+        cheat="leaning the body to the other side", rep_threshold=12,
+        min_peak=16, max_peak=70),
     "arm_raise": Exercise(
         key="arm_raise", name="Arm raise to the side", body_part="shoulder",
         angle="shoulder abduction", lower_is_better=False, default_start=45, default_goal=90,
         one_side=True, correct="straight arm out to the side, slowly",
         incorrect="only half way up or bent elbow", cheat="leaning sideways or shrugging",
-        rep_threshold=30),
+        rep_threshold=30, min_peak=40, max_peak=150),
 }
 
 

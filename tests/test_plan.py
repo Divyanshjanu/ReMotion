@@ -4,9 +4,17 @@ from therapy.exercises import EXERCISES, get_exercise
 from therapy.plan import PatientPlan, PlanItem, PlanProgress, load_plan, parse_item, save_plan
 
 
-def test_library_has_four_exercises_and_only_squat_is_ready():
+def test_library_has_four_exercises_all_usable_with_a_reference():
     assert set(EXERCISES) == {"squat", "sit_to_stand", "side_leg_raise", "arm_raise"}
-    assert [k for k, e in EXERCISES.items() if e.ready] == ["squat"]
+    assert all(e.ready for e in EXERCISES.values())
+    assert [k for k, e in EXERCISES.items() if e.has_cnn] == ["squat"]
+
+
+def test_rep_threshold_direction():
+    squat, arm = get_exercise("squat"), get_exercise("arm_raise")
+    assert squat.in_rep(120) and not squat.in_rep(175) and not squat.in_rep(None)
+    assert arm.in_rep(80) and not arm.in_rep(10)
+    assert squat.better([100, 90, None]) == 90 and arm.better([40, 95]) == 95
 
 
 def test_direction_of_better():
@@ -40,7 +48,7 @@ def test_save_and_load_round_trip(tmp_path):
     assert path.name == "ravi_k.json"
     again = load_plan("Ravi K", tmp_path)
     assert again.to_dict() == plan.to_dict()
-    assert [i.exercise for i in again.ready_items()] == ["squat"]
+    assert [i.exercise for i in again.ready_items()] == ["squat", "arm_raise"]
 
 
 def test_progress_through_sets_and_exercises():

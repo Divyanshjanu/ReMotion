@@ -1,8 +1,9 @@
 """
 ReMotion - the coach that judges every rep in the game. Two kinds, same interface:
 
-    ReferenceCoach  any exercise: compares each rep with the physio's reference reps
-                    (form) and with the level's target angle (range of motion)
+    ReferenceCoach  any exercise: explicit cheat checks first (forward lean, shoulder
+                    twist), then form (compared with the physio's reference reps) and
+                    range of motion (the level's target angle)
     CnnCoach        squat only, no reference needed: the 1D-CNN trained on our recordings
 
 update(body, target) is called every frame and returns a RepResult when a rep ends.
@@ -72,6 +73,12 @@ class ReferenceCoach:
         left, right, trunk = self.buffers.summary()
         self.buffers.reset()
         reached = self.exercise.reached(best, target)
+        cheat = getattr(self.judge, "cheat", None)
+        reason, cheat_part = cheat.check(rep) if cheat is not None else (None, None)
+        if reason:
+            confidence = max(0.0, 1.0 - verdict.distance / (2 * verdict.threshold))
+            return RepResult("cheat", confidence, best, left, right, trunk, verdict.distance,
+                             cheat_part, reason)
         if not verdict.form_ok:
             label, message = "form", f"Check your {verdict.part}"
         elif not reached:
@@ -122,6 +129,10 @@ def make_coach(exercise, patient, judge="auto", side=None, encoder=None, strictn
                                side=side if side in ("left", "right") else reference.side)
         return coach, f"{exercise.name}: compared with the physio's reference ({reference.created})"
     if judge in ("auto", "cnn") and exercise.has_cnn:
-        return CnnCoach(exercise), f"{exercise.name}: judged by the 1D-CNN"
+        from model.predict import ModelUnavailable
+        try:
+            return CnnCoach(exercise), f"{exercise.name}: judged by the 1D-CNN"
+        except ModelUnavailable as err:
+            return None, f"{exercise.name}: {err}"
     return None, (f"{exercise.name}: no reference yet. Physio: python -m experiments.record_reference "
                   f"--patient {patient} --exercise {exercise.key}")

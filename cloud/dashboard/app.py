@@ -3,12 +3,20 @@ ReMotion - physiotherapist dashboard.
 
 Shows every saved session, grouped by exercise: reps, the exercise's best angle
 (deepest knee bend for squats, highest arm raise for arm raises, ...), the left vs
-right gap on that exercise's joint, and level, with charts of progress over time. The Plans page lets the physiotherapist
-prescribe exercises for each patient (saved to data/plans/, used by the game).
+right gap on that exercise's joint, and level, with charts of progress over time.
+The Plans page lets the physiotherapist prescribe exercises for each patient
+(saved to data/plans/, used by the game).
 
-Run from the ReMotion folder:  python -m cloud.dashboard.app
-Then open http://127.0.0.1:5000 in your browser.
+Run from the ReMotion folder:
+    python -m cloud.dashboard.app                    # this computer only: http://127.0.0.1:5000
+    python -m cloud.dashboard.app --host 0.0.0.0     # on the Pi: any laptop or phone on the
+                                                     # same Wi-Fi opens http://remotion.local:5000
+--host 0.0.0.0 has no login: anyone on that network can see the numbers and edit
+plans, so use it on a home or demo network only.
 """
+import argparse
+import socket
+
 from flask import Flask, redirect, render_template_string, request, url_for
 
 from cloud.dashboard.charts import line_chart, stacked_bars
@@ -377,5 +385,30 @@ def create_app(folder=SESSIONS_DIR, plans_folder=PLANS_DIR):
     return app
 
 
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description="ReMotion physiotherapist dashboard")
+    parser.add_argument("--host", default="127.0.0.1",
+                        help="127.0.0.1 = this computer only; 0.0.0.0 = every device on the network")
+    parser.add_argument("--port", type=int, default=5000)
+    return parser.parse_args(argv)
+
+
+def addresses(host, port):
+    """The links to print for the user."""
+    if host not in ("0.0.0.0", "::"):
+        return [f"http://{host}:{port}"]
+    name = socket.gethostname().split(".")[0]
+    return [f"http://{name}.local:{port}", f"http://127.0.0.1:{port}"]
+
+
+def main(argv=None, app=None):
+    args = parse_args(argv)
+    app = app or create_app()
+    print("Dashboard: " + "  or  ".join(addresses(args.host, args.port)))
+    if args.host in ("0.0.0.0", "::"):
+        print("Open to every device on this network (no login). Ctrl+C to stop.")
+    app.run(host=args.host, port=args.port, debug=False)
+
+
 if __name__ == "__main__":
-    create_app().run(debug=False)
+    main()

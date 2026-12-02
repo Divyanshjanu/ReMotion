@@ -18,10 +18,13 @@ def joint_angle(a, b, c):
 
 def symmetry_index(left_angle, right_angle):
     """
-    Left vs right difference as a percentage of the larger angle.
+    SI = |L - R| / max(L, R) x 100, for any joint angle (knee, shoulder, hip).
     0% means both sides move the same; a bigger number means a bigger gap.
+    None if either side is unknown.
     """
-    larger = max(left_angle, right_angle)
+    if left_angle is None or right_angle is None:
+        return None
+    larger = max(abs(left_angle), abs(right_angle))
     if larger == 0:
         return 0.0
     return abs(left_angle - right_angle) / larger * 100.0

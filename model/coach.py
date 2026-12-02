@@ -11,8 +11,10 @@ update(body, target) is called every frame and returns a RepResult when a rep en
 from dataclasses import dataclass
 
 from model.predict import live_features
+import numpy as np
+
 from vision.angles import robust_high, robust_low
-from vision.exercise_angles import exercise_angle
+from vision.exercise_angles import exercise_angle, exercise_angle_sides
 from vision.pose3d import world_points
 
 
@@ -27,24 +29,43 @@ class RepResult:
     distance: float | None = None
     part: str | None = None
     message: str | None = None
+    best_left: float | None = None    # best angle of the exercise's joint, left side
+    best_right: float | None = None   # ... right side (for the symmetry index)
+
+
+def robust_best(exercise, values):
+    """Best angle of one side over a rep (10th / 90th percentile), or None."""
+    vals = np.asarray([v for v in values if v is not None], dtype=float)
+    if vals.size == 0:
+        return None
+    return float(np.percentile(vals, 10 if exercise.lower_is_better else 90))
 
 
 class _Buffers:
-    """Knee and trunk angles seen during the rep in progress (for the physio's summary)."""
+    """
+    Angles seen during the rep in progress (for the physio's summary): knees, trunk
+    lean, and the exercise's own joint on each side (for the symmetry index).
+    """
 
     def __init__(self):
         self.reset()
 
     def reset(self):
         self.left, self.right, self.trunk = [], [], []
+        self.side_left, self.side_right = [], []
 
-    def add(self, body):
+    def add(self, body, sides=(None, None)):
         self.left.append(body.left_knee)
         self.right.append(body.right_knee)
         self.trunk.append(body.trunk_lean)
+        self.side_left.append(sides[0])
+        self.side_right.append(sides[1])
 
     def summary(self):
         return robust_low(self.left), robust_low(self.right), robust_high(self.trunk)
+
+    def sides(self, exercise):
+        return robust_best(exercise, self.side_left), robust_best(exercise, self.side_right)
 
 
 def _features(body):
@@ -62,15 +83,17 @@ class ReferenceCoach:
         self.angle = None
 
     def update(self, body, target):
-        self.angle = exercise_angle(self.exercise, world_points(body.results.pose_world_landmarks), self.side)
+        points = world_points(body.results.pose_world_landmarks)
+        self.angle = exercise_angle(self.exercise, points, self.side)
         if self.exercise.in_rep(self.angle):
-            self.buffers.add(body)
+            self.buffers.add(body, exercise_angle_sides(self.exercise, points))
         done = self.segmenter.update(_features(body), self.angle)
         if done is None:
             return None
         rep, best = done
         verdict = self.judge.judge(rep)
         left, right, trunk = self.buffers.summary()
+        side_l, side_r = self.buffers.sides(self.exercise)
         self.buffers.reset()
         reached = self.exercise.reached(best, target)
         cheat = getattr(self.judge, "cheat", None)
@@ -78,7 +101,7 @@ class ReferenceCoach:
         if reason:
             confidence = max(0.0, 1.0 - verdict.distance / (2 * verdict.threshold))
             return RepResult("cheat", confidence, best, left, right, trunk, verdict.distance,
-                             cheat_part, reason)
+                             cheat_part, reason, side_l, side_r)
         if not verdict.form_ok:
             label, message = "form", f"Check your {verdict.part}"
         elif not reached:
@@ -87,7 +110,8 @@ class ReferenceCoach:
         else:
             label, message = "correct", None
         confidence = max(0.0, 1.0 - verdict.distance / (2 * verdict.threshold))
-        return RepResult(label, confidence, best, left, right, trunk, verdict.distance, verdict.part, message)
+        return RepResult(label, confidence, best, left, right, trunk, verdict.distance, verdict.part, message,
+                         side_l, side_r)
 
 
 class CnnCoach:
@@ -111,7 +135,7 @@ class CnnCoach:
         left, right, trunk = self.buffers.summary()
         self.buffers.reset()
         best = min(v for v in (left, right) if v is not None) if (left or right) else None
-        return RepResult(label, confidence, best, left, right, trunk)
+        return RepResult(label, confidence, best, left, right, trunk, best_left=left, best_right=right)
 
 
 def make_coach(exercise, patient, judge="auto", side=None, encoder=None, strictness=1.0):

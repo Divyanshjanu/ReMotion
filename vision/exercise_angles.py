@@ -67,3 +67,8 @@ def exercise_angle(exercise, points, side=None):
     if exercise.angle == "hip abduction":
         return _pick([hip_abduction(points, s) for s in sides], larger=True)
     raise ValueError(f"No angle function for '{exercise.angle}'")
+
+
+def exercise_angle_sides(exercise, points):
+    """(left, right) angle of the exercise's joint, each None if not visible."""
+    return exercise_angle(exercise, points, "left"), exercise_angle(exercise, points, "right")

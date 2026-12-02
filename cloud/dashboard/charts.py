@@ -93,5 +93,5 @@ def stacked_bars(labels, series, title):
     for name, _, color in series:
         parts.append(f'<rect x="{legend_x}" y="{H - 14}" width="10" height="10" fill="{color}"/>'
                      f'<text x="{legend_x + 14}" y="{H - 5}" font-size="11" fill="#1d2433">{escape(name)}</text>')
-        legend_x += 80
+        legend_x += 24 + 6 * len(name)            # room for the longest label
     return _svg(parts, title)

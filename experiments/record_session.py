@@ -14,6 +14,10 @@ landmarks. Keys:
     3 = cheat       (leaning or twisting to make the rep easier)
     Q = stop and save
 
+After Q it asks how many reps the person really did (count them by hand while
+recording; press Enter to skip). The answers go to data/rep_counts.csv and
+experiments/count_check.py compares them with ReMotion's own rep count.
+
 Run from the ReMotion folder:
     python -m experiments.record_session squat --person aseem   # OAK-D Pro
     python -m experiments.record_session squat --camera webcam  # laptop camera
@@ -24,6 +28,23 @@ import time
 import cv2
 
 from model.recorder import LABELS, SessionRecorder
+from therapy.exercises import EXERCISES
+
+COUNTS_FILE = "data/rep_counts.csv"
+
+
+def save_hand_count(path, exercise, person, reps, counts_file=COUNTS_FILE):
+    """Append one hand count (all reps the person did in this recording)."""
+    import csv
+    from pathlib import Path
+    counts_file = Path(counts_file)
+    new = not counts_file.exists()
+    counts_file.parent.mkdir(parents=True, exist_ok=True)
+    with open(counts_file, "a", newline="") as f:
+        writer = csv.writer(f)
+        if new:
+            writer.writerow(["file", "exercise", "person", "hand_count"])
+        writer.writerow([Path(path).name, exercise, person or "", int(reps)])
 from vision.body import BodyTracker
 from vision.camera import open_camera
 
@@ -91,12 +112,17 @@ def main(exercise="squat", camera="oak", delay=5.0, person=None):
                 pending, switch_at = chr(key), time.time() + delay
 
     cv2.destroyAllWindows()
-    print(f"Saved {recorder.frame} frames to {recorder.close()}")
+    path = recorder.close()
+    print(f"Saved {recorder.frame} frames to {path}")
+    answer = input("How many reps did the person do in total (hand count)? Enter = skip: ").strip()
+    if answer.isdigit():
+        save_hand_count(path, exercise, person, int(answer))
+        print(f"Hand count saved to {COUNTS_FILE}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("exercise", nargs="?", default="squat")
+    parser.add_argument("exercise", nargs="?", default="squat", choices=list(EXERCISES))
     parser.add_argument("--camera", choices=["oak", "webcam"], default="oak")
     parser.add_argument("--delay", type=float, default=5.0,
                         help="seconds between pressing 1/2/3 and the label starting")

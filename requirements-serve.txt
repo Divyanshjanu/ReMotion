@@ -1,0 +1,10 @@
+# What the API + Streamlit container needs (no TensorFlow, no MediaPipe, no camera):
+# the rep encoder runs from model/saved_models/rep_encoder.tflite with LiteRT.
+numpy>=1.26,<2.2
+ai-edge-litert>=1.2,<3
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+streamlit>=1.35
+requests>=2.31
+pandas>=2.0

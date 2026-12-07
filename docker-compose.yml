@@ -1,0 +1,14 @@
+# docker compose up --build   ->  API on http://localhost:8000/docs, app on http://localhost:8501
+services:
+  api:
+    build: .
+    ports: ["8000:8000"]
+    volumes: ["./data/sessions:/app/data/sessions", "./data/references:/app/data/references"]
+  app:
+    build: .
+    command: ["sh", "-c", "streamlit run app/streamlit_app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true"]
+    environment: [REMOTION_API=http://api:8000]
+    ports: ["8501:8501"]
+    depends_on: [api]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=4)"]

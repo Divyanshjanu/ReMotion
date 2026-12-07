@@ -4,3 +4,5 @@ data/
 __pycache__/
 model/saved_models/
 data/public/
+mlflow.db
+mlruns/

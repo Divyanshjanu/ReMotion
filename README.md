@@ -88,6 +88,21 @@ python -m model.template_eval                                # rep encoder + ref
 
 IntelliRehabDS goes in `data/public/intellirehab/SkeletonData/` (not in git).
 
+## Web app, API, Docker, tracking
+
+| Part | How to run | Where |
+| --- | --- | --- |
+| REST API (FastAPI) | `uvicorn service.api:app --port 8000`, docs at http://localhost:8000/docs | `service/api.py`, `service/core.py` |
+| Streamlit app | `streamlit run app/streamlit_app.py` (needs the API; `REMOTION_API` sets its address) | `app/streamlit_app.py` |
+| Docker | `docker compose up --build`: API on port 8000, app on port 8501 | `Dockerfile`, `docker-compose.yml`, `requirements-serve.txt` |
+| Experiment tracking | every training / evaluation script logs an MLflow run; `mlflow ui --backend-store-uri sqlite:///mlflow.db` | `model/tracking.py` |
+| CI | GitHub Actions: all tests, then Docker build + container smoke test | `.github/workflows/ci.yml`, `requirements-test.txt` |
+| Test plan | test types and where each is covered | [docs/test_plan.md](docs/test_plan.md) |
+
+API endpoints: `GET /health`, `GET /exercises`, `POST /judge` (one rep vs reference reps),
+`POST /analyze` (a recorded session CSV, one verdict per rep), `GET /patients`,
+`GET /sessions/{patient}`, `GET|POST /references/{patient}/{exercise}`.
+
 ## Limits (honest list)
 
 - Only 2 people in our own recordings so far; all our labels are acted by healthy

@@ -1,0 +1,20 @@
+# Everything needed to run the full test suite on a Linux machine (GitHub Actions CI).
+# numpy and protobuf are pinned because TensorFlow 2.19 and MediaPipe 0.10.14 need them.
+numpy>=1.26,<2.2
+protobuf>=4.25.3,<5
+tensorflow-cpu==2.19.0
+mediapipe>=0.10.14,<0.10.22   # newer versions drop mp.solutions.pose
+opencv-python-headless>=4.9,<4.12
+depthai>=3,<4
+pygame>=2.5
+flask>=3.0
+pandas>=2.0
+ai-edge-litert>=1.2,<3
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+httpx>=0.27
+streamlit>=1.35
+requests>=2.31
+mlflow>=2.14
+pytest>=8

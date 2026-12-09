@@ -98,6 +98,7 @@ IntelliRehabDS goes in `data/public/intellirehab/SkeletonData/` (not in git).
 | Experiment tracking | every training / evaluation script logs an MLflow run; `mlflow ui --backend-store-uri sqlite:///mlflow.db` | `model/tracking.py` |
 | CI | GitHub Actions: all tests, then Docker build + container smoke test | `.github/workflows/ci.yml`, `requirements-test.txt` |
 | Test plan | test types and where each is covered | [docs/test_plan.md](docs/test_plan.md) |
+| Cloud (Azure) | API + Streamlit on Azure Container Apps, images in Azure Container Registry, training run on Azure Container Instances with data in Blob Storage | [docs/cloud.md](docs/cloud.md), `.github/workflows/deploy.yml`, `Dockerfile.train`, `cloud/train_job.py` |
 
 API endpoints: `GET /health`, `GET /exercises`, `POST /judge` (one rep vs reference reps),
 `POST /analyze` (a recorded session CSV, one verdict per rep), `GET /patients`,

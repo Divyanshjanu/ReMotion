@@ -87,11 +87,31 @@ def judge_rep(exercise_key, rep, reference, target=None, best=None, encoder=None
     return verdict(exercise, judge, rep, best, target)
 
 
+def session_summary(rows, exercise_key, patient, side=None, target=None):
+    """
+    The judged reps of an uploaded recording as a session summary (same format as the game's,
+    cloud/session.py), so it can be saved with POST /sessions. Reference reps are left out.
+    """
+    from cloud.session import SessionLog
+    log = SessionLog(exercise=exercise_key, patient=patient, side=side)
+    for r in rows:
+        if r["verdict"] == "reference":
+            continue
+        d, t = r.get("distance"), r.get("threshold")
+        confidence = max(0.0, 1.0 - d / (2 * t)) if d is not None and t else 0.0
+        log.add_rep(r["verdict"], confidence, best=r.get("best_angle"), distance=d, part=r.get("part"))
+    summary = log.summary(goal_angle=target)
+    summary["source"] = "upload"
+    return summary
+
+
 def analyze_session(csv_bytes, exercise_key, patient=None, target=None, encoder=None,
-                    references_dir=None):
+                    references_dir=None, side=None):
     """
     Judge every rep of a recorded session. The reference is the patient's saved physio
     reference if there is one, otherwise the first 3 reps labelled correct in the file.
+    side ('left' / 'right'): measure a one-sided exercise on that side only.
+    With a patient name the result also holds 'summary', ready for POST /sessions.
     """
     from model.session_reps import session_reps
     exercise = check_exercise(exercise_key)
@@ -102,7 +122,7 @@ def analyze_session(csv_bytes, exercise_key, patient=None, target=None, encoder=
         path = Path(f.name)
     try:
         try:
-            reps, ignored = session_reps(path, exercise.key, with_ignored=True)
+            reps, ignored = session_reps(path, exercise.key, side=side, with_ignored=True)
         except (KeyError, ValueError, IndexError) as err:
             raise InputError(f"not a ReMotion recording ({type(err).__name__}: {err})")
     finally:
@@ -139,7 +159,8 @@ def analyze_session(csv_bytes, exercise_key, patient=None, target=None, encoder=
                 for lab in labels}
     for i in ignored:
         crosstab[i.label]["ignored"] += 1
-    return {"exercise": exercise.key, "reference": source, "reps": rows, "counts": counts,
+    summary = session_summary(rows, exercise.key, patient.strip(), side, target) if patient and patient.strip() else None
+    return {"exercise": exercise.key, "reference": source, "reps": rows, "counts": counts, "summary": summary,
             "threshold": round(judge.threshold, 4), "crosstab": crosstab,
             "ignored": [{"recorded_label": i.label, "best_angle": None if i.best is None else round(i.best, 1),
                          "start_frame": i.start, "end_frame": i.end} for i in ignored],

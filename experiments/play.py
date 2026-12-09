@@ -105,7 +105,7 @@ class Coaches:
 
 def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None, plan=None,
          exercise="squat", judge="auto", strictness=1.0, headless=False, delay=5.0,
-         depth_check=False):
+         depth_check=False, api_url=None, api_key=None):
     progress = None
     if plan:
         patient_plan = load_plan(plan)
@@ -289,8 +289,10 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
         summary = log.summary(level=state.plan.level, steps=state.steps, goal_angle=goals[key])
         print(f"{name}: {summary['reps_correct']} correct, {summary['reps_incorrect']} incorrect, "
               f"{summary['reps_form']} form, {summary['reps_cheat']} cheat")
-        path, doc_id = save_session(summary, firebase_key)
+        path, doc_id, upload = save_session(summary, firebase_key, api_url, api_key)
         print(f"Saved {name} summary to {path}" + (f" and Firebase ({doc_id})" if doc_id else ""))
+        if upload and upload[0]:
+            print(f"  {upload[1]}")
 
 
 if __name__ == "__main__":
@@ -310,10 +312,13 @@ if __name__ == "__main__":
     parser.add_argument("--headless", action="store_true",
                         help="no window (Pi without a screen): print reps and speed instead")
     parser.add_argument("--delay", type=float, default=5.0, help="headless: seconds before calibrating")
+    parser.add_argument("--api-url", default=os.getenv("REMOTION_API"),
+                        help="ReMotion API to upload session summaries to (default: $REMOTION_API); "
+                             "offline is fine, the local copy is always saved")
     parser.add_argument("--depth-check", action="store_true",
                         help="OAK-D: turn on stereo depth to show if you stand 1.5-3.0 m away")
     args = parser.parse_args()
     main(goal=args.goal, start=args.start, camera=args.camera, patient=args.patient,
          firebase_key=args.firebase_key, plan=args.plan, exercise=args.exercise,
          judge=args.judge, strictness=args.strictness, headless=args.headless, delay=args.delay,
-         depth_check=args.depth_check)
+         depth_check=args.depth_check, api_url=args.api_url, api_key=os.getenv("REMOTION_API_KEY"))

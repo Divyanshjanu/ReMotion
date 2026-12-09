@@ -17,6 +17,9 @@ DEFAULT_URI = "sqlite:///mlflow.db"
 
 
 def git_commit():
+    # Inside a Docker image there is no .git folder: the build passes the commit in GIT_COMMIT
+    if os.environ.get("GIT_COMMIT"):
+        return os.environ["GIT_COMMIT"][:7]
     try:
         out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5)
         dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True, timeout=5)
@@ -47,7 +50,8 @@ def track(experiment, run_name, params=None, metrics=None, artifacts=(), tags=No
     mlflow.set_tracking_uri(os.environ.get("MLFLOW_TRACKING_URI", DEFAULT_URI))
     mlflow.set_experiment(experiment)
     with mlflow.start_run(run_name=run_name) as run:
-        mlflow.set_tags({"git_commit": git_commit(), **(tags or {})})
+        platform = {"platform": os.environ["REMOTION_PLATFORM"]} if os.environ.get("REMOTION_PLATFORM") else {}
+        mlflow.set_tags({"git_commit": git_commit(), **platform, **(tags or {})})
         if params:
             mlflow.log_params({k: str(v)[:500] for k, v in params.items()})
         if metrics:

@@ -63,6 +63,27 @@ def level_plan(item):
                      lower_is_better=item.info.lower_is_better)
 
 
+def effective_side(item, coach):
+    """'left' / 'right' for a one-sided item (the plan's side, else the coach's reference side), else 'both'."""
+    side = item.side if item.side in ("left", "right") else getattr(coach, "side", None)
+    return side if side in ("left", "right") else "both"
+
+
+def session_key(item, coach):
+    """Logs and goals are kept per exercise AND side, so left and right sessions stay separate."""
+    return item.exercise, effective_side(item, coach)
+
+
+def new_log(item, coach, patient):
+    side = effective_side(item, coach)
+    return SessionLog(exercise=item.exercise, patient=patient, side=None if side == "both" else side)
+
+
+def judging_now(started, resting, done):
+    """Reps only count after the start countdown, outside rest, and before the plan is finished."""
+    return started and not resting and not done
+
+
 class Coaches:
     """One coach per exercise, created once; the rep encoder is loaded only once."""
 
@@ -106,9 +127,8 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
             return
     coach = coaches.get(item)
     state = GameState(plan=level_plan(item), message=f"Do a {item.info.name.lower()} to start climbing!")
-    logs = {item.exercise: SessionLog(exercise=item.exercise, patient=patient,
-                                      side=item.side if item.side != "both" else getattr(coach, "side", None))}
-    goals = {item.exercise: item.goal}
+    logs = {session_key(item, coach): new_log(item, coach, patient)}
+    goals = {session_key(item, coach): item.goal}
     rest_until = 0.0         # time when the rest between sets ends
 
     if headless:
@@ -165,13 +185,18 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
 
             if body is not None:
                 tracker.draw(frame, body)
-                t_judge = time.perf_counter()
-                result = coach.update(body, state.plan.target)
-                if result:
-                    speed["judge_ms"].append((time.perf_counter() - t_judge) * 1000)
                 resting = time.time() < rest_until
                 done = progress is not None and progress.finished
-                if result and not resting and not done and started:
+                if judging_now(started, resting, done):
+                    t_judge = time.perf_counter()
+                    result = coach.update(body, state.plan.target)
+                    if result:
+                        speed["judge_ms"].append((time.perf_counter() - t_judge) * 1000)
+                else:
+                    # countdown or rest: live angle only, and any half-finished rep is dropped,
+                    # so movement during the rest cannot end as a rep when the rest is over
+                    result = coach.idle(body)
+                if result:
                     target_now = state.plan.target
                     state.on_rep(result.label, result.best, result.message)
                     rep_no += 1
@@ -180,10 +205,10 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
                         extra = f"  distance {result.distance:.2f}" if result.distance is not None else ""
                         print(f"Rep {rep_no}: {result.label:9s} best {best} (target {target_now:.0f})"
                               f"{extra}  -> {state.message}")
-                    logs[item.exercise].add_rep(result.label, result.confidence, result.min_left,
-                                                result.min_right, result.max_trunk, best=result.best,
-                                                distance=result.distance, part=result.part,
-                                                best_left=result.best_left, best_right=result.best_right)
+                    logs[session_key(item, coach)].add_rep(
+                        result.label, result.confidence, result.min_left, result.min_right, result.max_trunk,
+                        best=result.best, distance=result.distance, part=result.part,
+                        best_left=result.best_left, best_right=result.best_right)
                     if progress and result.label == "correct":
                         event = progress.on_correct_rep()
                         if event == "set_done":
@@ -193,11 +218,9 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
                             item = progress.item
                             coach = coaches.get(item)
                             state.plan = level_plan(item)
-                            logs.setdefault(item.exercise,
-                                            SessionLog(exercise=item.exercise, patient=patient,
-                                                       side=item.side if item.side != "both"
-                                                       else getattr(coach, "side", None)))
-                            goals[item.exercise] = item.goal
+                            coach.reset()
+                            logs.setdefault(session_key(item, coach), new_log(item, coach, patient))
+                            goals[session_key(item, coach)] = item.goal
                             rest_until = time.time() + item.rest_s
                             state.message = f"Next: {item.info.name}. Rest {item.rest_s} s"
                         elif event == "plan_done":
@@ -259,10 +282,11 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
         print(f"Judging a rep (encoder + checks): {sum(speed['judge_ms']) / len(speed['judge_ms']):.1f} ms on average")
     if progress:
         print(progress.status())
-    for name, log in logs.items():
+    for key, log in logs.items():
         if not log.reps:
             continue
-        summary = log.summary(level=state.plan.level, steps=state.steps, goal_angle=goals[name])
+        name = key[0] if key[1] == "both" else f"{key[0]} ({key[1]})"
+        summary = log.summary(level=state.plan.level, steps=state.steps, goal_angle=goals[key])
         print(f"{name}: {summary['reps_correct']} correct, {summary['reps_incorrect']} incorrect, "
               f"{summary['reps_form']} form, {summary['reps_cheat']} cheat")
         path, doc_id = save_session(summary, firebase_key)

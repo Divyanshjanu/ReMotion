@@ -21,7 +21,7 @@ import cv2
 import mediapipe as mp
 
 from vision.pose3d import (knee_angle_3d, shoulder_twist_3d, trunk_lean_3d, trunk_vector_3d,
-                           world_points)
+                           world_points, wrap_deg)
 
 mp_pose = mp.solutions.pose
 mp_draw = mp.solutions.drawing_utils
@@ -66,7 +66,7 @@ class BodyTracker:
                     right_knee=knee_angle_3d(pts, "RIGHT"),
                     trunk_lean=trunk_lean_3d(pts, self.up),
                     results=res,
-                    shoulder_twist=None if twist is None else abs(twist - self.twist0))
+                    shoulder_twist=None if twist is None else abs(float(wrap_deg(twist - self.twist0))))
 
     def calibrate(self, body):
         """Remember the current trunk direction as upright (0 degrees). Returns True on success."""

@@ -81,6 +81,11 @@ def shoulder_twist_3d(points):
     return float(np.degrees(np.arctan2(d[2], d[0])))
 
 
+def wrap_deg(angle):
+    """Angle difference(s) wrapped into [-180, 180) degrees (179 vs -179 is 2 degrees apart, not 358)."""
+    return (np.asarray(angle, dtype=float) + 180.0) % 360.0 - 180.0
+
+
 def trunk_vector_3d(points):
     """3D vector from the hip midpoint to the shoulder midpoint, or None."""
     needed = (L_HIP, R_HIP, L_SHOULDER, R_SHOULDER)

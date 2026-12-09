@@ -78,3 +78,10 @@ def test_hand_count_and_count_check(tmp_path):
     rows = check(counts, raw_dir=tmp_path)
     assert rows[0]["remotion"] == 3 and rows[0]["error"] == -1
     assert "missed" in report(rows) and "| -1 |" in report(rows)
+
+
+def test_shallow_squat_limit_keeps_half_squats():
+    from therapy.exercises import get_exercise
+    squat = get_exercise("squat")
+    assert squat.plausible(150) and squat.plausible(140)     # half squats are kept (judged by range)
+    assert not squat.plausible(158)                           # barely past the 160 deg start: noise

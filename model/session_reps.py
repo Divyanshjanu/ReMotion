@@ -42,19 +42,34 @@ def frame_points(features):
     return {i: p for i, p in enumerate(pts) if np.all(np.isfinite(p)) and np.any(p != 0)}
 
 
-def session_reps(path, exercise_key, side=None):
-    """All reps in one recording, with their label."""
+@dataclass
+class IgnoredRep:
+    best: float | None      # best angle: outside the exercise's plausible range
+    label: str
+    start: int
+    end: int
+
+
+def session_reps(path, exercise_key, side=None, with_ignored=False):
+    """
+    All reps in one recording, with their label. with_ignored=True also returns the
+    movements the rep cutter threw away (too shallow or a misread pose), so the
+    plausibility limits in therapy/exercises.py can be checked against real data.
+    """
     exercise = get_exercise(exercise_key)
     features, labels = load_session(path)
     seg = RepSegmenter(exercise)
-    reps, start = [], None
+    reps, ignored, start = [], [], None
     for i, feats in enumerate(features):
         angle = exercise_angle(exercise, frame_points(feats), side)
         if exercise.in_rep(angle) and start is None:
             start = i
+        before = seg.ignored
         done = seg.update(feats, angle)
         if not exercise.in_rep(angle):
             if done is not None and start is not None:
                 reps.append(SessionRep(done[0], done[1], rep_label(labels[start:i]), start, i))
+            elif seg.ignored > before and start is not None:
+                ignored.append(IgnoredRep(seg.ignored_peaks[-1], rep_label(labels[start:i]), start, i))
             start = None
-    return reps
+    return (reps, ignored) if with_ignored else reps

@@ -102,7 +102,7 @@ def analyze_session(csv_bytes, exercise_key, patient=None, target=None, encoder=
         path = Path(f.name)
     try:
         try:
-            reps = session_reps(path, exercise.key)
+            reps, ignored = session_reps(path, exercise.key, with_ignored=True)
         except (KeyError, ValueError, IndexError) as err:
             raise InputError(f"not a ReMotion recording ({type(err).__name__}: {err})")
     finally:
@@ -133,5 +133,14 @@ def analyze_session(csv_bytes, exercise_key, patient=None, target=None, encoder=
         rows.append(row)
     judged = [r for r in rows if r["verdict"] != "reference"]
     counts = {k: sum(r["verdict"] == k for r in judged) for k in ("correct", "incorrect", "form", "cheat")}
+    labels = sorted({r["recorded_label"] for r in judged} | {i.label for i in ignored})
+    verdicts = ["correct", "incorrect", "form", "cheat", "ignored"]
+    crosstab = {lab: {v: sum(r["recorded_label"] == lab and r["verdict"] == v for r in judged) for v in verdicts}
+                for lab in labels}
+    for i in ignored:
+        crosstab[i.label]["ignored"] += 1
     return {"exercise": exercise.key, "reference": source, "reps": rows, "counts": counts,
-            "threshold": round(judge.threshold, 4)}
+            "threshold": round(judge.threshold, 4), "crosstab": crosstab,
+            "ignored": [{"recorded_label": i.label, "best_angle": None if i.best is None else round(i.best, 1),
+                         "start_frame": i.start, "end_frame": i.end} for i in ignored],
+            "plausible_range": sorted([exercise.min_peak, exercise.max_peak])}

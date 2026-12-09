@@ -131,3 +131,14 @@ def test_model_unavailable_is_503(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "get_encoder", boom)
     r = TestClient(api.app).get("/health")
     assert r.status_code == 503 and "not available" in r.json()["detail"]
+
+
+def test_analyze_reports_crosstab_and_ignored_reps(client, tmp_path):
+    # a 165 deg arm angle is outside the 40-150 deg plausible range: ignored, but still reported
+    path = record(tmp_path, "ana", [("0", None)] + [("1", 90)] * 4 + [("2", 165), ("2", 55), ("0", None)])
+    out = client.post("/analyze", files={"file": ("s.csv", path.read_bytes())},
+                      data={"exercise": "arm_raise", "target": "80"}).json()
+    assert out["crosstab"]["incorrect"]["ignored"] == 1
+    assert out["ignored"][0]["recorded_label"] == "incorrect" and out["ignored"][0]["best_angle"] > 150
+    assert out["plausible_range"] == [40, 150]
+    assert sum(out["crosstab"]["incorrect"].values()) == 2

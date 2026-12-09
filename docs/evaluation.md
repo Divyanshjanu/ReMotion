@@ -3,8 +3,11 @@
 1. Knee angle methods: 2D vs stereo depth vs MediaPipe world 3D (below)
 2. Coral Edge TPU vs Pi CPU in the live loop
 3. From a supervised classifier to a contrastive encoder with physio reference reps
+4. Rep cutter settings and known gaps
 
-Each section states what the code does now and the measured numbers behind it.
+Each section gives the measured numbers and what the code does now. The "Analysis"
+parts are left for the team to write (course rule: no AI assistance in the analysis
+of results).
 
 # 1. Knee angle methods: 2D vs 3D evaluation
 
@@ -40,18 +43,9 @@ Each section states what the code does now and the measured numbers behind it.
 | Avg frame-to-frame jump (deg) | 9.93 | 11.34 | 8.97 | 9.28 |
 | Deepest knee, 5th percentile (deg) | 29.6 | 14.4 | 16.7 | 26.6 |
 
-## Findings
+## Analysis
 
-1. **MP world 3D is the best method when facing the camera.** It has the smallest
-   left/right gap, no impossible angles, the least jitter, and a realistic deepest squat.
-2. **Sampling depth at 2D keypoints fails in squats.** When squatting towards the
-   camera, the hips are hidden behind the thighs. The depth camera measures the closest
-   surface (the front of the thigh), not the hip joint, so the 3D hip is pulled towards
-   the camera and knee angles collapse (as low as 6.5 degrees). Smoothing does not fix a
-   systematic error. Depth measures surfaces, not joints.
-3. **A 45-degree view is worse for every method,** because the near leg hides the far
-   leg. ReMotion compares both legs, so a front-facing camera is the right choice.
-4. Standing still, 2D was the steadiest method; the problems only appear in the squat.
+_To be written by the team. Course rule: no AI assistance in the analysis of results._
 
 ## Decision
 
@@ -98,18 +92,16 @@ delegate). The squat 1D-CNN fallback also loads its float TFLite copy on the Pi
 | Rep encoder + all checks, Pi CPU (live game) | about 6 ms / rep | `play.py --headless` prints it; 4.0 - 6.0 ms seen on the Pi |
 | Whole live loop (camera + MediaPipe pose + game) | 5.5 - 6.8 fps | measured with stereo depth still on (before it became optional) |
 
-**Why the Coral is not in the live loop:**
+**Facts behind the decision:**
 
-- For these tiny models the Coral is **slower** than the Pi CPU (about 1 ms vs
-  0.25 ms for the same 1D-CNN): moving the data over USB costs more than the
-  maths. The 1 ms and the 6 ms in the table are different models, so they must not
-  be compared with each other.
-- We judge once per rep (about every 2 s). Even 6 ms per rep is under 2% of one
-  second; the frame rate is limited by MediaPipe pose on the CPU, not by our models.
-- The rep encoder has not been compiled for the Edge TPU. Doing it would need the
-  same int8 + per-tensor work as the 1D-CNN (see coral.md), for no measurable gain.
-- The Coral work stays in the project as a verified result: the 1D-CNN runs fully
-  on the Edge TPU (6 of 6 operations) with 100% agreement after three fixes.
+- Same 1D-CNN on the same Pi: 0.25 ms per rep on the CPU, 0.93 - 1.05 ms on the Coral
+  (USB 2 cable). The 1 ms and the 6 ms rows are different models and are not compared.
+- A rep is judged once per rep (about every 2 s in our recordings).
+- The rep encoder has not been compiled for the Edge TPU.
+- The 1D-CNN runs fully on the Edge TPU (6 of 6 operations) with 100% agreement with
+  the CPU, after three fixes listed in coral.md.
+
+**Analysis:** _To be written by the team. Course rule: no AI assistance in the analysis of results._
 
 # 3. From a supervised classifier to a contrastive encoder
 
@@ -127,9 +119,7 @@ a second deep baseline on the same data, and a two-threshold rule as a simple on
 | 1D-CNN from scratch | 0.65 |
 | LSTM | 0.65 |
 
-With this little data the deep classifiers lost to the rule, and pretraining on
-arm exercises added only +0.02. A classifier also needs new recordings and new
-training for every exercise.
+A classifier also needs new recordings and new training for every exercise.
 
 **Now:** a rep encoder (`model/embedding.py`) with the same Conv -> BatchNorm -> ReLU
 backbone, trained with a supervised contrastive loss on IntelliRehabDS (2,577 reps,
@@ -138,20 +128,27 @@ backbone, trained with a supervised contrastive loss on IntelliRehabDS (2,577 re
 exercise (`experiments/record_reference.py`); each new rep is judged by its distance
 to the nearest reference rep (`model/reference.py:RepJudge`).
 
-**Result** (`python -m model.template_eval`, [template_eval.md](template_eval.md);
-AUC = chance that an incorrect rep gets a larger distance than a correct one):
+**Result** (`python -m model.template_eval`; AUC = chance that an incorrect rep gets a
+larger distance than a correct one). Two full runs of the same code: on the Mac
+([template_eval.md](template_eval.md)) and on Azure Container Instances
+([cloud run report](../cloud_runs/runs/20261209-030544/template_eval.md), see [cloud.md](cloud.md)).
 
-| Test | DTW on raw reps | Contrastive encoder |
-| --- | --- | --- |
-| IntelliRehabDS, people not in training (5 folds by person) | 0.76 | **0.84** (95% CI 0.76-0.89) |
-| Exercise left out of training as well | 0.67 | **0.78** (95% CI 0.56-0.87, only 100 reps) |
-| Our squats (no squat, none of us and no OAK-D in training) | 0.83 | **0.86** (2 people only) |
+| Test | DTW on raw reps | Contrastive encoder, Mac run | Contrastive encoder, Azure run |
+| --- | --- | --- | --- |
+| IntelliRehabDS, people not in training (5 folds by person) | 0.76 | **0.84** (95% CI 0.76-0.89) | **0.84** (95% CI 0.76-0.90) |
+| Exercise left out of training as well | 0.67 | **0.78** (95% CI 0.56-0.87) | **0.77** (95% CI 0.53-0.88) |
+| Our squats (no squat, none of us and no OAK-D in training), 2 people | 0.83 | **0.86** | **0.89** (95% CI 0.84-1.00) |
+
+Fitted live threshold: 0.508 (Mac run, in use), 0.525 (Azure run). The test set of the
+second row has 100 reps (23 bad).
+
+**Analysis:** _To be written by the team. Course rule: no AI assistance in the analysis of results._
 
 **What these numbers do not show:**
 
 - The reference is each person's own first 3 correct reps, so the encoder checks
   consistency with that person, not an absolute standard.
-- The live distance threshold (about 0.5, stored in `rep_encoder.json`) is fitted on
+- The live distance threshold (0.508, stored in `rep_encoder.json`) is fitted on
   all 30 IntelliRehabDS people with the final encoder: it was not checked on held-out
   people. Inside the cross-validation it is fitted on the training people only.
 - Encoder settings (temperature 0.1, 30 epochs, 3 reference reps) were chosen after
@@ -160,3 +157,28 @@ AUC = chance that an incorrect rep gets a larger distance than a correct one):
   are copies of the Kinect head and ankles, Kinect runs at 30 fps and the Pi at about
   6 fps, and the trunk lean is calibrated live but not in IntelliRehabDS.
 
+
+# 4. Rep cutter settings and known gaps
+
+A rep only counts if the exercise's own angle passes `rep_threshold` and its best angle
+lies between `min_peak` and `max_peak` (`therapy/exercises.py`); anything else is
+listed as "ignored" (Streamlit app, `POST /analyze`).
+
+| Exercise | rep_threshold | min_peak | max_peak |
+| --- | --- | --- | --- |
+| Squat (knee angle, lower = deeper) | 160 | 155 | 25 |
+| Sit to stand | 120 | 140 | 185 |
+| Side leg raise | 12 | 16 | 70 |
+| Arm raise | 30 | 40 | 150 |
+
+Squat changes and the recording that drove them (`squat_aradhya_20261128_221828.csv`,
+target 80 deg, verdicts from the deployed API):
+
+- `max_peak` 40 -> 25: two cheat reps reached 38.4 and 36.3 deg and were being dropped.
+- `min_peak` 150 -> 155.
+- Result with these settings: correct 8 of 8 correct, incorrect 8 of 8 incorrect;
+  cheat-labelled reps: 7 cheat, 1 form, 1 ignored.
+
+Known gap: a forward lean with almost no knee bend (best knee angle 156.8 deg in that
+recording) is outside the plausible range, so it is ignored instead of being flagged as
+a cheat. The cheat check only runs on reps the cutter accepts.

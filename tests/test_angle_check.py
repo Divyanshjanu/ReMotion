@@ -27,3 +27,36 @@ def test_report(tmp_path):
                      "angle_2d": a2, "std_3d": 1.0, "frames": 30}, f)
     text = ac.report(f)
     assert "| knee | 3D | 3 | 1.7 |" in text and "| knee | 2D | 3 | 7.0 |" in text
+
+
+def test_knee_from_phone():
+    assert ac.knee_from_phone(90, 90) == pytest.approx(180)     # standing: thigh and shin vertical
+    assert ac.knee_from_phone(0, 90) == pytest.approx(90)       # thigh flat, shin vertical
+    assert ac.knee_from_phone(30, 60) == pytest.approx(90)      # 60 + 30 deg of bend
+    with pytest.raises(ValueError):
+        ac.knee_from_phone(120, 90)
+
+
+def test_abduction_from_phone():
+    assert ac.abduction_from_phone(90) == pytest.approx(0)      # arm hanging straight down
+    assert ac.abduction_from_phone(0) == pytest.approx(90)      # arm horizontal
+    assert ac.abduction_from_phone(30, above_horizontal=True) == pytest.approx(120)
+    assert ac.abduction_from_phone(30) == pytest.approx(60)
+
+
+def test_ask_reference_phone_and_goniometer():
+    answers = iter(["60", "60"])
+    assert ac.ask_reference("knee", "phone", ask=lambda _: next(answers)) == pytest.approx(120)
+    answers = iter(["20", "y"])
+    assert ac.ask_reference("shoulder_abduction", "phone", ask=lambda _: next(answers)) == pytest.approx(110)
+    assert ac.ask_reference("hip_abduction", "phone", ask=lambda _: "70") == pytest.approx(20)
+    assert ac.ask_reference("knee", "goniometer", ask=lambda _: "95") == 95.0
+    assert ac.ask_reference("knee", "phone", ask=lambda _: "") is None
+    assert ac.ask_reference("knee", "goniometer", ask=lambda _: "abc") is None
+
+
+def test_report_names_the_tool(tmp_path):
+    f = tmp_path / "check.csv"
+    ac.save_row({"person": "ana", "joint": "knee", "side": "left", "goniometer": 90, "angle_3d": 92,
+                 "angle_2d": 80, "std_3d": 1.0, "frames": 30, "tool": "phone"}, f)
+    assert "Reference tools used: phone." in ac.report(f)

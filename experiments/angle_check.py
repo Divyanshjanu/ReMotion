@@ -10,9 +10,18 @@ Each measurement is saved to data/angle_check.csv; --report gives the error.
 
 Keys (in the camera window): SPACE = measure now, Q = quit.
 
+No goniometer? Use --tool phone with a level / inclinometer app (iPhone: Measure -> Level).
+Lay the phone's long edge along the body segment and read its tilt from horizontal:
+    knee                 two readings: thigh, then shin (knee = 180 - thigh tilt - shin tilt,
+                         both measured from vertical)
+    shoulder_abduction   upper arm, plus whether the hand is above shoulder height
+    hip_abduction        thigh (the foot is always below the hip)
+The script turns the readings into the joint angle; the person keeps the trunk upright.
+
 From the ReMotion folder:
     python -m experiments.angle_check --person mirza --joint knee --side left
     python -m experiments.angle_check --person mirza --joint shoulder_abduction --side left
+    python -m experiments.angle_check --person mirza --joint knee --side left --tool phone
     python -m experiments.angle_check --report
 """
 import argparse
@@ -26,7 +35,48 @@ from vision.pose3d import knee_angle_3d, world_points
 
 CHECK_FILE = Path("data/angle_check.csv")
 JOINTS = ("knee", "shoulder_abduction", "hip_abduction")
-FIELDS = ["person", "joint", "side", "goniometer", "angle_3d", "angle_2d", "std_3d", "frames"]
+TOOLS = ("goniometer", "phone")
+# "goniometer" holds the reference angle, whichever tool measured it ("tool" says which)
+FIELDS = ["person", "joint", "side", "goniometer", "angle_3d", "angle_2d", "std_3d", "frames", "tool"]
+
+
+def knee_from_phone(thigh_tilt, shin_tilt):
+    """Knee angle (180 = straight) from the phone's tilt from horizontal on the thigh and on the shin.
+    Tilt from vertical = 90 - tilt from horizontal; the bend at the knee is the sum of both."""
+    for t in (thigh_tilt, shin_tilt):
+        if not 0 <= t <= 90:
+            raise ValueError("a tilt from horizontal is between 0 and 90 degrees")
+    return 180.0 - (90.0 - thigh_tilt) - (90.0 - shin_tilt)
+
+
+def abduction_from_phone(tilt, above_horizontal=False):
+    """Abduction (0 = segment straight down) from the tilt from horizontal of the upper arm or thigh."""
+    if not 0 <= tilt <= 90:
+        raise ValueError("a tilt from horizontal is between 0 and 90 degrees")
+    return 90.0 + tilt if above_horizontal else 90.0 - tilt
+
+
+def ask_reference(joint, tool, ask=input):
+    """Ask for the reference reading(s); returns the angle in degrees, or None to throw the pose away."""
+    try:
+        if tool == "goniometer":
+            answer = ask("Goniometer reading in degrees (Enter = throw away): ").strip()
+            return float(answer) if answer else None
+        if joint == "knee":
+            thigh = ask("Phone on the THIGH, tilt from horizontal (Enter = throw away): ").strip()
+            if not thigh:
+                return None
+            shin = ask("Phone on the SHIN, tilt from horizontal: ").strip()
+            return knee_from_phone(float(thigh), float(shin))
+        segment = "UPPER ARM" if joint == "shoulder_abduction" else "THIGH"
+        tilt = ask(f"Phone on the {segment}, tilt from horizontal (Enter = throw away): ").strip()
+        if not tilt:
+            return None
+        above = joint == "shoulder_abduction" and ask("Hand above shoulder height? (y/n): ").strip().lower().startswith("y")
+        return abduction_from_phone(float(tilt), above)
+    except ValueError as e:
+        print(f"Not understood ({e}).")
+        return None
 
 
 def joint_value(points, joint, side):
@@ -60,8 +110,9 @@ def save_row(row, path=CHECK_FILE):
 def report(path=CHECK_FILE):
     with open(path, newline="") as f:
         rows = [r for r in csv.DictReader(f)]
-    lines = ["# Angle check: ReMotion vs goniometer", "",
-             "Error = ReMotion - goniometer. MAE = mean absolute error. "
+    lines = ["# Angle check: ReMotion vs a reference tool", "",
+             "Reference tools used: " + ", ".join(sorted({r.get("tool") or "goniometer" for r in rows})) + ". "
+             "Error = ReMotion - reference. MAE = mean absolute error. "
              "95% limits = mean error +/- 1.96 x SD (Bland-Altman).", "",
              "| Joint | Method | Poses | MAE (deg) | Mean error | 95% limits |", "| --- | --- | --- | --- | --- | --- |"]
     for joint in JOINTS:
@@ -79,11 +130,11 @@ def report(path=CHECK_FILE):
             lines.append(f"| {joint} | {method.upper()} | {len(err)} | {np.abs(err).mean():.1f} | "
                          f"{err.mean():+.1f} | {err.mean() - 1.96 * sd:+.1f} to {err.mean() + 1.96 * sd:+.1f} |")
     lines += ["", f"People: {', '.join(sorted({r['person'] for r in rows}))}. "
-                  "A goniometer itself is only accurate to a few degrees."]
+                  "A goniometer or a phone level is itself only accurate to a few degrees."]
     return "\n".join(lines) + "\n"
 
 
-def main(person, joint, side, camera="oak", frames=30):
+def main(person, joint, side, camera="oak", frames=30, tool="goniometer"):
     import cv2
     from vision.body import BodyTracker
     from vision.camera import open_camera
@@ -115,15 +166,17 @@ def main(person, joint, side, camera="oak", frames=30):
                         m3, m2 = float(np.mean(buf3)), (float(np.mean(buf2)) if buf2 else None)
                         print(f"ReMotion: 3D {m3:.1f} deg, 2D {m2 if m2 is None else round(m2, 1)} deg "
                               f"(spread {np.std(buf3):.1f})")
-                        answer = input("Goniometer reading in degrees (Enter = throw away): ").strip()
-                        try:
-                            save_row({"person": person, "joint": joint, "side": side,
-                                      "goniometer": float(answer), "angle_3d": round(m3, 1),
-                                      "angle_2d": "" if m2 is None else round(m2, 1),
-                                      "std_3d": round(float(np.std(buf3)), 2), "frames": len(buf3)})
-                            print(f"Saved to {CHECK_FILE}. Next pose: SPACE, or Q to quit.")
-                        except ValueError:
+                        reference = ask_reference(joint, tool)
+                        if reference is None:
                             print("Not saved.")
+                        else:
+                            save_row({"person": person, "joint": joint, "side": side,
+                                      "goniometer": round(reference, 1), "angle_3d": round(m3, 1),
+                                      "angle_2d": "" if m2 is None else round(m2, 1),
+                                      "std_3d": round(float(np.std(buf3)), 2), "frames": len(buf3),
+                                      "tool": tool})
+                            print(f"Reference {reference:.1f} deg saved to {CHECK_FILE}. "
+                                  "Next pose: SPACE, or Q to quit.")
             text = f"{joint} {side}: 3D {a3:.0f}" if a3 is not None else f"{joint} {side}: not visible"
             if a2 is not None:
                 text += f" | 2D {a2:.0f}"
@@ -147,6 +200,8 @@ if __name__ == "__main__":
     parser.add_argument("--joint", choices=JOINTS, default="knee")
     parser.add_argument("--side", choices=["left", "right"], default="left")
     parser.add_argument("--camera", choices=["oak", "webcam"], default="oak")
+    parser.add_argument("--tool", choices=TOOLS, default="goniometer",
+                        help="phone = a level app on the body segment instead of a goniometer")
     parser.add_argument("--report", action="store_true", help="only print the error report")
     args = parser.parse_args()
     if args.report:
@@ -156,4 +211,4 @@ if __name__ == "__main__":
     else:
         if not args.person:
             parser.error("--person is needed to measure")
-        main(args.person, args.joint, args.side, args.camera)
+        main(args.person, args.joint, args.side, args.camera, tool=args.tool)

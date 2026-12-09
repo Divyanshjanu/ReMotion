@@ -65,6 +65,9 @@ az containerapp update -n remotion-app -g remotion-rg --min-replicas 1
 az containerapp update -n remotion-api -g remotion-rg --min-replicas 0
 az containerapp update -n remotion-app -g remotion-rg --min-replicas 0
 
-# Pull the newest image into a running app after a push
-az containerapp update -n remotion-api -g remotion-rg --image remotiondj2026.azurecr.io/remotion-api:latest
+# Put a new image into the running apps after a push. Use the commit tag, not :latest:
+# with the same tag the app keeps its old image.
+SHA=$(git rev-parse HEAD)
+az containerapp update -n remotion-api -g remotion-rg --image remotiondj2026.azurecr.io/remotion-api:$SHA
+az containerapp update -n remotion-app -g remotion-rg --image remotiondj2026.azurecr.io/remotion-api:$SHA
 ```

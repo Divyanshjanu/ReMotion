@@ -38,16 +38,25 @@ python -m experiments.record_session arm_raise --person <name>
 
 Rest a few seconds with the arm down between reps, so each rep is clearly separate.
 
-## 3. Angle check with a goniometer (about 6 min)
+## 3. Angle check with a phone level app (about 6 min)
 
 ```bash
-python -m experiments.angle_check --person <name> --joint knee --side left
-python -m experiments.angle_check --person <name> --joint shoulder_abduction --side left
+python -m experiments.angle_check --person <name> --joint knee --side left --tool phone
+python -m experiments.angle_check --person <name> --joint shoulder_abduction --side left --tool phone
 ```
 
-For each joint, 4 poses: knee straight, about 135, about 110, about 90 deg (hold a chair);
-arm about 30, 60, 90, 120 deg. Hold still, press SPACE, the goniometer person measures the
-same joint at the same time and the number is typed in the terminal.
+We have no goniometer, so a phone level app is the reference (iPhone: Measure -> Level).
+The person keeps the trunk upright and holds each pose; the laptop person presses SPACE;
+the phone person lays the phone's long edge along the segment and reads the tilt from
+horizontal; the laptop person types it in. The script turns it into the joint angle.
+
+| Joint | Poses (4 each) | Phone readings asked for |
+| --- | --- | --- |
+| Knee | straight, about 135, about 110, about 90 deg (hold a chair) | thigh tilt, then shin tilt |
+| Shoulder abduction | arm about 30, 60, 90, 120 deg out to the side | upper-arm tilt, then "hand above shoulder? y/n" |
+
+Practise once before the first person: standing straight, the thigh and the shin should
+both read about 90 deg, which gives a knee angle of about 180.
 
 ## 4. After everyone is done
 

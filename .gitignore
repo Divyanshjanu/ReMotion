@@ -10,3 +10,5 @@ mlruns/
 cloud_runs/**/mlflow.db
 cloud_runs/**/*.keras
 cloud_runs/**/*.tflite
+
+.streamlit/secrets.toml

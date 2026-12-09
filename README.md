@@ -47,15 +47,15 @@ own recordings (`model/predict.py`, Keras on the Mac, TFLite on the Pi).
 
 | What | Result | Details |
 | --- | --- | --- |
-| Form check, IntelliRehabDS people not seen in training | AUC 0.84 (DTW 0.76) | [docs/template_eval.md](docs/template_eval.md) |
-| Same, exercise also not seen in training | AUC 0.78 (DTW 0.67), only 100 test reps | same |
-| Our squats (new exercise, people and camera) | AUC 0.86 (DTW 0.83), 2 people | same |
+| Form check, IntelliRehabDS people not seen in training | AUC 0.84 (DTW 0.76), same on the Azure run | [docs/template_eval.md](docs/template_eval.md) |
+| Same, exercise also not seen in training | AUC 0.78 / 0.77 Azure run (DTW 0.67), only 100 test reps | same |
+| Our squats (new exercise, people and camera) | AUC 0.86 / 0.89 Azure run (DTW 0.83), 2 people | same |
 | Squat classes on a new person (2 people) | rule 0.77, 1D-CNN 0.65, LSTM 0.65 macro F1 | [docs/person_eval.md](docs/person_eval.md) |
 | Knee angle method | MediaPipe world 3D: 0% impossible angles vs 13.7% with stereo depth at keypoints | [docs/evaluation.md](docs/evaluation.md) |
 | Speed on the Pi | 5.5 - 6.8 fps live; about 6 ms to judge a rep | [docs/evaluation.md](docs/evaluation.md) |
 | Coral Edge TPU | 1D-CNN fully on the TPU, 100% same answers, 0.93 - 1.05 ms (CPU 0.25 ms) | [docs/coral.md](docs/coral.md) |
 
-The reasons behind the main design choices (MediaPipe 3D instead of depth fusion, Pi CPU
+The measurements behind the main design choices (MediaPipe 3D instead of depth fusion, Pi CPU
 instead of the Coral in the live loop, contrastive encoder instead of a classifier) are
 in [docs/evaluation.md](docs/evaluation.md).
 
@@ -112,7 +112,9 @@ API endpoints: `GET /health`, `GET /exercises`, `POST /judge` (one rep vs refere
 - One global distance threshold for every exercise and patient, fitted on
   IntelliRehabDS and not validated on held-out people.
 - Cheat limits (20 deg lean, 25 deg twist, +15 deg over the reference) are set by
-  hand and not yet tested on recorded cheat reps.
+  hand; checked on one recording only (9 cheat reps: 7 cheat, 1 form, 1 ignored).
+- A forward lean with almost no knee bend is ignored by the rep cutter instead of being
+  flagged as a cheat ([docs/evaluation.md](docs/evaluation.md), section 4).
 - Symmetry within a session only exists when both sides move together; for one-sided
   exercises the dashboard compares the latest left and right sessions.
 - Firebase upload exists (`cloud/upload.py`) but is optional; summaries are stored

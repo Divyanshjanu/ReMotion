@@ -69,7 +69,8 @@ def health(encoder=Depends(encoder_dep)):
 @app.get("/exercises")
 def exercises():
     return [{"key": e.key, "name": e.name, "angle": e.angle, "lower_is_better": e.lower_is_better,
-             "default_start": e.default_start, "default_goal": e.default_goal, "one_side": e.one_side}
+             "default_start": e.default_start, "default_goal": e.default_goal, "one_side": e.one_side,
+             "best_label": e.best_label or f"Best {e.angle} angle", "short_angle": e.short_angle or e.angle}
             for e in core.EXERCISES.values()]
 
 

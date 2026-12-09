@@ -12,6 +12,7 @@ RUN pip install -r requirements-serve.txt
 # Only what the services need: no recordings, no public dataset, no Keras files
 COPY service/ service/
 COPY app/ app/
+COPY .streamlit/ .streamlit/
 COPY model/__init__.py model/dataset.py model/embedding.py model/reference.py model/recorder.py \
      model/session_reps.py model/tflite_model.py model/
 COPY model/saved_models/rep_encoder.tflite model/saved_models/rep_encoder.json model/saved_models/

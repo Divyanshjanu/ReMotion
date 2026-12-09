@@ -13,7 +13,7 @@ def test_app_loads_and_shows_model_info(live_api, monkeypatch):
     monkeypatch.setenv("REMOTION_API", live_api)
     at = AppTest.from_file(APP, default_timeout=30).run()
     assert not at.exception
-    assert at.title[0].value == "ReMotion"
+    assert any("ReMotion" in m.value and "rm-hero" in m.value for m in at.markdown)
     assert any(m.value == "0.05" or m.value == 0.05 for m in at.sidebar.metric)
     assert len(at.tabs) == 2
 

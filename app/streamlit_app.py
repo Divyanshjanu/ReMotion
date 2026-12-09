@@ -1,18 +1,127 @@
 """
-ReMotion - Streamlit web app (front end). It only talks to the REST API
-(service/api.py), so it can run anywhere: laptop, Docker, cloud.
+ReMotion - Streamlit web app (front end for the physiotherapist). It only talks to the
+REST API (service/api.py), so it can run anywhere: laptop, Docker, cloud.
 
     streamlit run app/streamlit_app.py
 API address: REMOTION_API (default http://localhost:8000).
+
+Tabs:
+    Check a recording   upload a session CSV, every rep judged like the live game
+    Patient progress    saved session summaries per exercise: best angle, left/right gap, reps
 """
+import html
 import os
 
+import altair as alt
 import pandas as pd
 import requests
 import streamlit as st
 
 API = os.environ.get("REMOTION_API", "http://localhost:8000").rstrip("/")
 TIMEOUT = 60
+
+BRAND = "#4f46e5"
+VERDICTS = ["correct", "incorrect", "form", "cheat", "reference"]
+VERDICT_COLORS = {"correct": "#16a34a", "incorrect": "#f59e0b", "form": "#f97316",
+                  "cheat": "#dc2626", "reference": "#94a3b8"}
+VERDICT_NAMES = {"correct": "Good", "incorrect": "Not far enough", "form": "Form off",
+                 "cheat": "Cheat", "reference": "Reference"}
+SIDE_COLORS = {"left": "#4f46e5", "right": "#db2777", "both": "#4f46e5"}
+
+STYLE = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+html, body, [class*="css"], .stApp, .stMarkdown, button, input, textarea { font-family: 'Inter', sans-serif !important; }
+#MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"] { visibility: hidden; }
+header[data-testid="stHeader"] { background: transparent; height: 0; }
+.stApp { background: #f6f7fb; }
+.block-container { padding-top: 2.2rem; max-width: 1180px; }
+h2, h3 { font-weight: 700 !important; letter-spacing: -0.3px; color: #0f172a; }
+
+/* hero */
+.rm-hero { border-radius: 20px; padding: 28px 32px; color: white; margin-bottom: 18px;
+           background: radial-gradient(circle at 85% 20%, rgba(255,255,255,.18), transparent 40%),
+                       linear-gradient(135deg, #4f46e5 0%, #7c3aed 55%, #db2777 100%);
+           box-shadow: 0 12px 32px rgba(79,70,229,.25); }
+.rm-hero h1 { color: white !important; font-size: 40px !important; font-weight: 800 !important; margin: 0 !important;
+              padding: 0 !important; letter-spacing: -1px; }
+.rm-hero p { margin: 4px 0 14px; opacity: .9; font-size: 15.5px; }
+.rm-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.rm-pill { font-size: 12.5px; padding: 5px 12px; border-radius: 999px; background: rgba(255,255,255,.16);
+           border: 1px solid rgba(255,255,255,.28); backdrop-filter: blur(4px); }
+.rm-pill.ok::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+                      background: #4ade80; margin-right: 7px; box-shadow: 0 0 0 3px rgba(74,222,128,.25); }
+
+/* tabs as a segmented control */
+.stTabs [role="tablist"], .stTabs [data-baseweb="tab-list"] { background: white; padding: 5px; border-radius: 14px;
+      gap: 4px; box-shadow: 0 1px 2px rgba(15,23,42,.06); width: fit-content; border: none; }
+[data-testid="stTab"], button[data-baseweb="tab"] { padding: 8px 18px !important; border-radius: 10px; }
+[data-testid="stTab"][aria-selected="true"], button[data-baseweb="tab"][aria-selected="true"] { background: #eef2ff; }
+[data-testid="stTab"][aria-selected="true"] p, button[data-baseweb="tab"][aria-selected="true"] p { color: #4f46e5; font-weight: 600; }
+.stTabs .react-aria-SelectionIndicator, div[data-baseweb="tab-highlight"], div[data-baseweb="tab-border"] { display: none; }
+
+/* cards */
+[data-testid="stVerticalBlockBorderWrapper"]:has(.rm-card-mark),
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .rm-card-mark) {
+      background: white; border: none !important; border-radius: 18px; padding: 22px 24px;
+      box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 30px rgba(15,23,42,.06); }
+[data-testid="stElementContainer"]:has(.rm-card-mark), .element-container:has(.rm-card-mark) { display: none; }
+div[data-testid="stMetric"] { background: #f8fafc; border-radius: 14px; padding: 14px 18px; }
+[data-testid="stMetricValue"] { font-weight: 700; }
+.stButton button[kind="primary"] { background: linear-gradient(135deg, #4f46e5, #7c3aed); border: none;
+      border-radius: 10px; padding: .55rem 1.8rem; font-weight: 600; box-shadow: 0 6px 16px rgba(79,70,229,.3); }
+[data-testid="stFileUploaderDropzone"] { border-radius: 14px; border: 1.5px dashed #c7cbe0; background: #fafbff; }
+
+/* KPI cards */
+.rm-cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin: 6px 0 14px; }
+.rm-card { background: white; border-radius: 16px; padding: 16px 18px;
+           box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 30px rgba(15,23,42,.06); }
+.rm-card .l { font-size: 13px; color: #64748b; display: flex; align-items: center; gap: 8px; }
+.rm-card .l i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 4px var(--t); }
+.rm-card .n { font-size: 34px; font-weight: 800; letter-spacing: -1px; margin-top: 6px; color: #0f172a; }
+.rm-card .s { font-size: 12px; color: #94a3b8; }
+.rm-bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; margin: 0 0 6px; background: #e2e8f0; }
+.rm-bar span { display: block; height: 100%; }
+
+/* rep timeline */
+.rm-strip { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.rm-rep { width: 38px; height: 38px; border-radius: 12px; color: white; font-size: 13px; font-weight: 700;
+          display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 10px rgba(15,23,42,.12); }
+.rm-legend { font-size: 12.5px; color: #64748b; display: flex; gap: 16px; flex-wrap: wrap; }
+.rm-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.rm-meta { font-size: 13px; color: #64748b; margin-bottom: 8px; }
+
+/* sidebar */
+[data-testid="stSidebar"] { background: #0f172a; }
+[data-testid="stSidebar"] * { color: #e2e8f0; }
+[data-testid="stSidebar"] [data-testid="stMetric"] { background: rgba(255,255,255,.06); }
+[data-testid="stSidebar"] hr { border-color: rgba(255,255,255,.12); }
+[data-testid="stSidebar"] code { background: rgba(255,255,255,.08); color: #c7d2fe !important; }
+.rm-logo { font-size: 22px; font-weight: 800; letter-spacing: -.5px; }
+.rm-logo span { background: linear-gradient(135deg, #818cf8, #f472b6); -webkit-background-clip: text;
+                -webkit-text-fill-color: transparent; }
+.rm-step { display: flex; gap: 10px; margin: 10px 0; font-size: 13.5px; line-height: 1.45; }
+.rm-step b { flex: none; width: 24px; height: 24px; border-radius: 8px; background: rgba(129,140,248,.2);
+             color: #a5b4fc !important; display: flex; align-items: center; justify-content: center; font-size: 12px; }
+.rm-empty { text-align: center; padding: 48px 20px; background: white; border-radius: 18px; color: #64748b;
+            box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 30px rgba(15,23,42,.06); }
+</style>
+"""
+
+
+def card():
+    """A white rounded card (a bordered container with a hidden marker the CSS looks for)."""
+    box = st.container(border=True)
+    box.markdown('<span class="rm-card-mark"></span>', unsafe_allow_html=True)
+    return box
+
+
+def chart_style(chart):
+    """Same quiet look for every Altair chart."""
+    return chart.configure(font="Inter", background="#ffffff", padding=8).configure_view(strokeWidth=0).configure_axis(
+        gridColor="#eef0f5", domain=False, tickColor="#eef0f5", labelColor="#64748b", titleColor="#64748b",
+        labelFontSize=11.5, titleFontSize=12, titleFontWeight=500).configure_legend(
+        labelColor="#475569", labelFontSize=12, symbolSize=90)
 
 
 def api_get(path):
@@ -28,38 +137,182 @@ def error_text(r):
         return r.text
 
 
-st.set_page_config(page_title="ReMotion", layout="wide")
-st.title("ReMotion")
-st.caption("Physiotherapy reps judged against the physio's reference reps. Numbers only, no video.")
+def legend(keys):
+    items = "".join(f'<span><i style="background:{VERDICT_COLORS[k]}"></i>{VERDICT_NAMES[k]}</span>' for k in keys)
+    return f'<div class="rm-legend">{items}</div>'
+
+
+def count_cards(counts):
+    """Total + one card per verdict (with its share of the judged reps), and a bar of the shares."""
+    total = sum(counts.values())
+
+    def card(label, n, color, sub):
+        return (f'<div class="rm-card" style="--c:{color};--t:{color}22"><div class="l"><i></i>{label}</div>'
+                f'<div class="n">{n}</div><div class="s">{sub}</div></div>')
+    cards = [card("Reps judged", total, BRAND, "after the reference reps")]
+    cards += [card(VERDICT_NAMES[k], counts.get(k, 0), VERDICT_COLORS[k],
+                   f"{100 * counts.get(k, 0) / total:.0f}% of judged" if total else "–")
+              for k in ("correct", "incorrect", "form", "cheat")]
+    bar = "".join(f'<span style="width:{100 * counts.get(k, 0) / total:.2f}%;background:{VERDICT_COLORS[k]}"></span>'
+                  for k in ("correct", "incorrect", "form", "cheat") if total and counts.get(k))
+    return f'<div class="rm-cards">{"".join(cards)}</div><div class="rm-bar">{bar}</div>'
+
+
+def rep_strip(reps):
+    """One coloured square per rep, in order; hover shows the coach message."""
+    chips = []
+    for r in reps:
+        tip = html.escape(f"Rep {r['rep']}: {VERDICT_NAMES.get(r['verdict'], r['verdict'])}"
+                          + (f" - {r['message']}" if r.get("message") else ""))
+        chips.append(f'<div class="rm-rep" title="{tip}" style="background:{VERDICT_COLORS.get(r["verdict"], "#999")}">'
+                     f'{r["rep"]}</div>')
+    return f'<div class="rm-strip">{"".join(chips)}</div>'
+
+
+def color_verdict(value):
+    color = VERDICT_COLORS.get(value)
+    return f"color: white; background-color: {color}; font-weight: 600" if color else ""
+
+
+def rep_table(reps):
+    """Rep-by-rep table with the verdict column coloured."""
+    df = pd.DataFrame(reps)[["rep", "recorded_label", "verdict", "message", "distance", "best_angle"]]
+    df = df.rename(columns={"rep": "Rep", "recorded_label": "Recorded as", "verdict": "Verdict",
+                            "message": "Coach message", "distance": "Distance", "best_angle": "Best angle (deg)"})
+    df["Coach message"] = df["Coach message"].fillna("")
+    # written as text so empty values show as blanks, not "None"
+    df["Distance"] = [("" if pd.isna(v) else f"{v:.3f}") for v in pd.to_numeric(df["Distance"], errors="coerce")]
+    df["Best angle (deg)"] = [("" if pd.isna(v) else f"{v:.1f}") for v in pd.to_numeric(df["Best angle (deg)"], errors="coerce")]
+    return df.style.map(color_verdict, subset=["Verdict"])
+
+
+def distance_chart(reps, threshold):
+    """Each judged rep as a dot coloured by its verdict, the threshold as a dashed line."""
+    df = pd.DataFrame(reps)
+    df = df[df["verdict"] != "reference"].dropna(subset=["distance"])
+    if df.empty:
+        return None
+    df["Verdict"] = df["verdict"].map(VERDICT_NAMES)
+    scale = alt.Scale(domain=[VERDICT_NAMES[k] for k in VERDICTS], range=[VERDICT_COLORS[k] for k in VERDICTS])
+    base = alt.Chart(df).encode(x=alt.X("rep:Q", title="Rep", axis=alt.Axis(tickMinStep=1)))
+    line = base.mark_line(color="#cbd5e1", strokeWidth=2, interpolate="monotone").encode(y="distance:Q")
+    dots = base.mark_circle(size=150, opacity=1, stroke="white", strokeWidth=2).encode(
+        y=alt.Y("distance:Q", title="Distance"),
+        color=alt.Color("Verdict:N", scale=scale, legend=alt.Legend(orient="top", title=None)),
+        tooltip=["rep", "Verdict", alt.Tooltip("distance:Q", format=".3f"), "message", "best_angle"])
+    rule = alt.Chart(pd.DataFrame({"t": [threshold]})).mark_rule(color="#dc2626", strokeDash=[6, 4], strokeWidth=1.5).encode(y="t:Q")
+    label = alt.Chart(pd.DataFrame({"t": [threshold], "text": [f"threshold {threshold}"]})).mark_text(
+        align="left", dx=6, dy=-8, color="#dc2626", fontSize=12, fontWeight=600).encode(y="t:Q", text="text:N", x=alt.value(0))
+    return chart_style((line + dots + rule + label).properties(height=300))
+
+
+def symmetry_index(left, right):
+    """Same formula as vision/angles.py: |L - R| / max(L, R) x 100."""
+    larger = max(abs(left), abs(right))
+    return 0.0 if larger == 0 else abs(left - right) / larger * 100.0
+
+
+def side_gap(group):
+    """Latest left session vs latest right session (one-sided exercises), or None."""
+    best = {}
+    for _, s in group.iterrows():
+        if s.get("side") in ("left", "right") and pd.notna(s.get("best_depth")):
+            best[s["side"]] = float(s["best_depth"])
+    if "left" not in best or "right" not in best:
+        return None
+    return best["left"], best["right"], symmetry_index(best["left"], best["right"])
+
+
+def last_value(group, column):
+    if column not in group or group[column].dropna().empty:
+        return None
+    return group[column].dropna().iloc[-1]
+
+
+def progress_charts(group, label):
+    """Best angle per session (one colour per side) and reps per session (stacked by verdict)."""
+    df = group.copy()
+    df["Session"] = [f"{i + 1} · {str(d)[5:10]}" for i, d in enumerate(df["date"])]
+    df["Side"] = df.get("side", pd.Series(["both"] * len(df))).fillna("both").str.capitalize()
+    order = list(df["Session"])
+    sides = sorted(df["Side"].unique())
+    best = alt.Chart(df.dropna(subset=["best_depth"])).mark_line(point=alt.OverlayMarkDef(size=110, filled=True, stroke="white", strokeWidth=2), strokeWidth=3, interpolate="monotone").encode(
+        x=alt.X("Session:N", sort=order, title=None, axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("best_depth:Q", title=f"{label} (deg)", scale=alt.Scale(zero=False)),
+        color=alt.Color("Side:N", scale=alt.Scale(domain=sides, range=[SIDE_COLORS.get(s.lower(), BRAND) for s in sides]),
+                        legend=alt.Legend(orient="top", title=None) if len(sides) > 1 else None),
+        tooltip=["Session", "Side", alt.Tooltip("best_depth:Q", title=label, format=".1f")]).properties(height=260)
+    rows = []
+    for _, s in df.iterrows():
+        for k in ("correct", "incorrect", "form", "cheat"):
+            rows.append({"Session": s["Session"], "Verdict": VERDICT_NAMES[k],
+                         "Reps": int(s.get(f"reps_{k}") or 0) if pd.notna(s.get(f"reps_{k}")) else 0})
+    keys = ["correct", "incorrect", "form", "cheat"]
+    reps = alt.Chart(pd.DataFrame(rows)).mark_bar(cornerRadius=4, width={"band": 0.6}).encode(
+        x=alt.X("Session:N", sort=order, title=None, axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("Reps:Q", title="Reps"),
+        color=alt.Color("Verdict:N", scale=alt.Scale(domain=[VERDICT_NAMES[k] for k in keys],
+                                                     range=[VERDICT_COLORS[k] for k in keys]),
+                        legend=alt.Legend(orient="top", title=None)),
+        order=alt.Order("Verdict:N"),
+        tooltip=["Session", "Verdict", "Reps"]).properties(height=260)
+    return chart_style(best), chart_style(reps)
+
+
+st.set_page_config(page_title="ReMotion", page_icon="🏃", layout="wide")
+st.markdown(STYLE, unsafe_allow_html=True)
 
 try:
     health = api_get("/health")
     exercises = api_get("/exercises")
 except requests.RequestException as err:
+    st.title("ReMotion")
     st.error(f"Cannot reach the ReMotion API at {API}. Start it with: "
              f"uvicorn service.api:app --port 8000  ({err.__class__.__name__})")
     st.stop()
 
+st.markdown('<div class="rm-hero"><h1>ReMotion</h1>'
+            "<p>Home physiotherapy reps, judged against the physio's own reference reps.</p>"
+            '<div class="rm-pills"><span class="rm-pill ok">API online</span>'
+            f'<span class="rm-pill">Contrastive rep encoder · {html.escape(str(health["backend"]))}</span>'
+            f'<span class="rm-pill">Distance threshold {health["threshold"]}</span>'
+            '<span class="rm-pill">Numbers only, no video</span></div></div>', unsafe_allow_html=True)
+
 names = {e["key"]: e["name"] for e in exercises}
+info = {e["key"]: e for e in exercises}
 with st.sidebar:
+    st.markdown('<div class="rm-logo">🏃 <span>ReMotion</span></div>', unsafe_allow_html=True)
+    st.caption("Physio-prescribed exercises at home, checked rep by rep.")
+    st.divider()
     st.subheader("Model")
     st.metric("Distance threshold", health["threshold"])
     st.write(f"Backend: **{health['backend']}**")
-    st.write(f"API: `{API}`")
+    st.divider()
+    st.subheader("How a rep is judged")
+    st.markdown('<div class="rm-step"><b>1</b><div><strong>Cheat</strong>: trunk lean or shoulder twist beyond '
+                "what the reference showed</div></div>"
+                '<div class="rm-step"><b>2</b><div><strong>Form</strong>: distance to the nearest physio reference '
+                "rep above the threshold</div></div>"
+                '<div class="rm-step"><b>3</b><div><strong>Range</strong>: best angle did not reach the target</div></div>',
+                unsafe_allow_html=True)
+    st.divider()
+    st.caption(f"API: `{API}`")
 
 check, progress = st.tabs(["Check a recording", "Patient progress"])
 
 with check:
-    st.write("Upload a session recorded with `experiments.record_session`. ReMotion cuts it into reps "
-             "like the live game and judges each one: cheat, then form, then range of motion.")
-    c1, c2, c3 = st.columns(3)
-    exercise = c1.selectbox("Exercise", list(names), format_func=names.get)
-    patient = c2.text_input("Patient (uses their saved physio reference if there is one)", "")
-    use_target = c3.checkbox("Check a target angle")
-    target = c3.number_input("Target angle (deg)", value=100.0, step=5.0) if use_target else None
-    upload = st.file_uploader("Session CSV", type=["csv"])
+    with card():
+        st.markdown("**Upload a session** recorded with `experiments.record_session`. ReMotion cuts it into reps "
+                    "like the live game and judges each one.")
+        c1, c2, c3 = st.columns(3)
+        exercise = c1.selectbox("Exercise", list(names), format_func=names.get)
+        patient = c2.text_input("Patient", "", placeholder="optional: uses their saved physio reference")
+        use_target = c3.checkbox("Check a target angle")
+        target = c3.number_input("Target angle (deg)", value=100.0, step=5.0) if use_target else None
+        upload = st.file_uploader("Session CSV", type=["csv"])
+        go = st.button("Analyze", type="primary", disabled=upload is None)
 
-    if upload is not None and st.button("Analyze", type="primary"):
+    if upload is not None and go:
         data = {"exercise": exercise}
         if patient.strip():
             data["patient"] = patient.strip()
@@ -76,28 +329,38 @@ with check:
             st.error(f"{r.status_code}: {error_text(r)}")
         else:
             out = r.json()
-            counts = out["counts"]
-            cols = st.columns(5)
-            cols[0].metric("Reps judged", sum(counts.values()))
-            for col, key in zip(cols[1:], ("correct", "incorrect", "form", "cheat")):
-                col.metric(key.capitalize(), counts[key])
-            st.write(f"Reference: **{out['reference']}** · threshold {out['threshold']}")
-            df = pd.DataFrame(out["reps"])
-            st.dataframe(df[["rep", "recorded_label", "verdict", "message", "distance", "best_angle"]],
-                         use_container_width=True, hide_index=True)
-            st.write("Recorded label (rows) vs ReMotion's verdict (columns). "
-                     "'ignored' = movements the rep cutter threw away as not a real rep.")
-            st.dataframe(pd.DataFrame(out["crosstab"]).T, use_container_width=True)
-            if out["ignored"]:
-                lo, hi = out["plausible_range"]
-                with st.expander(f"{len(out['ignored'])} movement(s) ignored "
-                                 f"(best angle outside {lo:.0f}-{hi:.0f} deg)"):
-                    st.dataframe(pd.DataFrame(out["ignored"]), use_container_width=True, hide_index=True)
-            judged = df[df["verdict"] != "reference"].set_index("rep")
-            if not judged.empty:
-                st.write("Distance to the nearest reference rep (above the threshold = form is off)")
-                chart = judged[["distance"]].assign(threshold=out["threshold"])
-                st.line_chart(chart)
+            st.markdown(count_cards(out["counts"]), unsafe_allow_html=True)
+            st.markdown(f'<div class="rm-meta">{html.escape(names.get(exercise, exercise))} · reference: '
+                        f"{html.escape(out['reference'])} · distance threshold {out['threshold']}"
+                        + (f" · target {target:.0f}°" if target is not None else "") + "</div>",
+                        unsafe_allow_html=True)
+
+            with card():
+                st.subheader("Rep timeline")
+                st.markdown(rep_strip(out["reps"]) + legend(VERDICTS), unsafe_allow_html=True)
+
+            chart = distance_chart(out["reps"], out["threshold"])
+            if chart is not None:
+                with card():
+                    st.subheader("Distance to the nearest reference rep")
+                    st.caption("Above the dashed line = the rep's form is off. Hover a dot for the coach message.")
+                    st.altair_chart(chart, use_container_width=True, theme=None)
+
+            table, crosstab, ignored = st.tabs(["Rep table", "Recorded label vs verdict",
+                                                f"Ignored movements ({len(out['ignored'])})"])
+            with table:
+                st.dataframe(rep_table(out["reps"]), hide_index=True)
+            with crosstab:
+                st.caption("Rows: the label given while recording. Columns: ReMotion's verdict. "
+                           "'ignored' = movements the rep cutter threw away as not a real rep.")
+                st.dataframe(pd.DataFrame(out["crosstab"]).T)
+            with ignored:
+                if out["ignored"]:
+                    lo, hi = out["plausible_range"]
+                    st.caption(f"Best angle outside the plausible {lo:.0f}-{hi:.0f} deg range for this exercise.")
+                    st.dataframe(pd.DataFrame(out["ignored"]), hide_index=True)
+                else:
+                    st.caption("No movements were ignored.")
 
 with progress:
     try:
@@ -106,7 +369,9 @@ with progress:
         st.error(f"API call failed: {err}")
         patients = []
     if not patients:
-        st.info("No saved sessions yet.")
+        st.markdown('<div class="rm-empty"><b>No saved sessions on this server yet.</b><br>'
+                    "Session summaries are written by the game (<code>python -m experiments.play</code>) "
+                    "into the API's <code>data/sessions</code> folder.</div>", unsafe_allow_html=True)
     else:
         who = st.selectbox("Patient", patients)
         sessions = pd.DataFrame(api_get(f"/sessions/{who}"))
@@ -114,10 +379,37 @@ with progress:
             st.info("No sessions for this patient.")
         else:
             for key, group in sessions.groupby("exercise", sort=False):
-                label = group["best_label"].dropna().iloc[-1] if "best_label" in group and group["best_label"].notna().any() else "Best angle"
-                st.subheader(names.get(key, key))
-                st.write(f"{label} per session")
-                st.line_chart(group.set_index("date")[["best_depth"]].rename(columns={"best_depth": label}))
-                show = [c for c in ("date", "side", "reps_correct", "reps_incorrect", "reps_form", "reps_cheat",
-                                    "best_depth", "avg_symmetry_gap") if c in group]
-                st.dataframe(group[show], use_container_width=True, hide_index=True)
+                group = group.reset_index(drop=True)
+                # older session files may lack the labels: fall back to the exercise's own words
+                label = last_value(group, "best_label") or info.get(key, {}).get("best_label") or "Best angle"
+                joint = last_value(group, "symmetry_joint") or info.get(key, {}).get("short_angle") or "joint"
+                one_sided = group.get("side", pd.Series(dtype=object)).isin(["left", "right"]).any()
+                with card():
+                    st.subheader(names.get(key, key))
+                    tiles = st.columns(4)
+                    tiles[0].metric("Sessions", len(group))
+                    best = last_value(group, "best_depth")
+                    tiles[1].metric(f"{label} (last)", "–" if best is None else f"{best:.0f}°")
+                    good = int(group["reps_correct"].fillna(0).iloc[-1]) if "reps_correct" in group else 0
+                    total = int(sum(group[f"reps_{k}"].fillna(0).iloc[-1] for k in ("correct", "incorrect", "form", "cheat")
+                                    if f"reps_{k}" in group))
+                    tiles[2].metric("Good reps (last session)", f"{good} / {total}")
+                    if one_sided:
+                        sides = side_gap(group)
+                        tiles[3].metric(f"L/R {joint} gap", "–" if sides is None else f"{sides[2]:.1f}%",
+                                        help="Latest left session vs latest right session" if sides is None
+                                        else f"Latest left {sides[0]:.0f}° vs latest right {sides[1]:.0f}°")
+                    else:
+                        gap = last_value(group, "avg_symmetry_gap")
+                        tiles[3].metric(f"L/R {joint} gap (last session)",
+                                        "–" if gap is None else f"{gap:.1f}%")
+                    best_chart, reps_chart = progress_charts(group, label)
+                    a, b = st.columns(2)
+                    a.caption(f"{label} per session")
+                    a.altair_chart(best_chart, use_container_width=True, theme=None)
+                    b.caption("Reps per session")
+                    b.altair_chart(reps_chart, use_container_width=True, theme=None)
+                    show = [col for col in ("date", "side", "reps_correct", "reps_incorrect", "reps_form", "reps_cheat",
+                                            "best_depth", "avg_symmetry_gap", "level") if col in group]
+                    with st.expander("All sessions"):
+                        st.dataframe(group[show], hide_index=True)

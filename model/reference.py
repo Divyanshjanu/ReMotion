@@ -86,6 +86,10 @@ class RepSegmenter:
         self.ignored = 0
         self.ignored_peaks = []       # best angle of every rep thrown away (to check the limits)
 
+    def reset(self):
+        """Forget the rep in progress (countdown, rest between sets): it can never end as a rep."""
+        self.frames, self.angles = [], []
+
     def update(self, features, angle):
         """Feed one frame. Returns (rep [30, 102], best angle) when a rep has just ended."""
         features = np.asarray(features, dtype=float).copy()
@@ -135,6 +139,7 @@ LEAN_LIMIT = 20.0      # deg: forward trunk lean that is always a cheat (if the 
 TWIST_LIMIT = 25.0     # deg: shoulder line turned away from square
 CHEAT_MARGIN = 15.0    # deg allowed above what the physio's own reference reps showed
 L_SH, R_SH = 11, 12
+TWIST_BASELINE_FRAMES = 3   # a rep's own starting twist = median of its first frames
 
 
 def rep_lean(rep):
@@ -149,12 +154,25 @@ def rep_twist(rep):
     return np.degrees(np.arctan2(d[:, 2], d[:, 0]))
 
 
+def rep_twist_change(rep, baseline_frames=TWIST_BASELINE_FRAMES):
+    """
+    How far the shoulders turn during the rep, per frame: twist minus the rep's own
+    starting twist, wrapped into [-180, 180). Standing at another angle to the camera
+    (home vs clinic) shifts every frame by the same amount and so cancels out.
+    """
+    from vision.pose3d import wrap_deg
+    twist = rep_twist(rep)
+    start = np.median(twist[:baseline_frames])
+    return wrap_deg(twist - start)
+
+
 class CheatCheck:
     """
     Explicit cheat rules, judged on the rep's features so the live rep and the
     reference are measured the same way:
       lean   90th-percentile trunk lean > max(20 deg, reference + 15 deg)
-      twist  90th-percentile shoulder twist (vs the reference's usual twist)
+      twist  90th-percentile turn of the shoulders during the rep, measured from the
+             rep's own starting twist (wrapped angle difference)
              > max(25 deg, reference + 15 deg)
     Limits follow the reference, so exercises that need some lean (a deep squat)
     are not flagged for the lean the physio accepted.
@@ -163,17 +181,16 @@ class CheatCheck:
     def __init__(self, reference_reps):
         ref = np.asarray(reference_reps)
         lean = np.concatenate([rep_lean(r) for r in ref])
-        twist = np.concatenate([rep_twist(r) for r in ref])
-        self.twist0 = float(np.median(twist))
+        turn = np.concatenate([np.abs(rep_twist_change(r)) for r in ref])
         self.lean_limit = max(LEAN_LIMIT, float(np.percentile(lean, 90)) + CHEAT_MARGIN)
-        self.twist_limit = max(TWIST_LIMIT, float(np.percentile(np.abs(twist - self.twist0), 90)) + CHEAT_MARGIN)
+        self.twist_limit = max(TWIST_LIMIT, float(np.percentile(turn, 90)) + CHEAT_MARGIN)
 
     def check(self, rep):
         """(reason, part) if the rep cheats, else (None, None)."""
         lean = float(np.percentile(rep_lean(rep), 90))
         if lean > self.lean_limit:
             return f"Don't lean forward ({lean:.0f} deg)", "trunk"
-        twist = float(np.percentile(np.abs(rep_twist(rep) - self.twist0), 90))
+        twist = float(np.percentile(np.abs(rep_twist_change(rep)), 90))
         if twist > self.twist_limit:
             return f"Don't twist your shoulders ({twist:.0f} deg)", "shoulders"
         return None, None

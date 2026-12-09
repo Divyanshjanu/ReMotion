@@ -7,6 +7,8 @@ ReMotion - the coach that judges every rep in the game. Two kinds, same interfac
     CnnCoach        squat only, no reference needed: the 1D-CNN trained on our recordings
 
 update(body, target) is called every frame and returns a RepResult when a rep ends.
+idle(body) is called instead while reps must not count (countdown, rest between sets):
+it keeps the live angle for the screen and drops any half-finished rep.
 """
 from dataclasses import dataclass
 
@@ -82,6 +84,17 @@ class ReferenceCoach:
         self.buffers = _Buffers()
         self.angle = None
 
+    def reset(self):
+        """Drop the rep in progress (frames and angle buffers)."""
+        self.segmenter.reset()
+        self.buffers.reset()
+
+    def idle(self, body):
+        """Not judging right now: update the live angle only and drop any half-finished rep."""
+        self.angle = exercise_angle(self.exercise, world_points(body.results.pose_world_landmarks), self.side)
+        self.reset()
+        return None
+
     def update(self, body, target):
         points = world_points(body.results.pose_world_landmarks)
         self.angle = exercise_angle(self.exercise, points, self.side)
@@ -123,6 +136,17 @@ class CnnCoach:
         self.classifier = classifier or RepClassifier()
         self.buffers = _Buffers()
         self.angle = None
+
+    def reset(self):
+        """Drop the rep in progress (frames and angle buffers)."""
+        self.classifier.reset()
+        self.buffers.reset()
+
+    def idle(self, body):
+        """Not judging right now: update the live angle only and drop any half-finished rep."""
+        self.angle = body.knee
+        self.reset()
+        return None
 
     def update(self, body, target):
         self.angle = body.knee

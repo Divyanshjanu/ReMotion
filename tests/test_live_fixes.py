@@ -75,12 +75,13 @@ def test_shoulder_twist_angle():
 
 
 def make_rep(lean=5.0, twist_deg=0.0, frames=30):
+    """twist_deg: one angle for the whole rep, or one per frame (shoulders turning during the rep)."""
     rep = np.zeros((frames, 102), np.float32)
     rep[:, 2] = lean / 180
     lms = rep[:, 3:].reshape(frames, 33, 3)
-    a = np.radians(twist_deg)
-    lms[:, 11] = [np.cos(a) * .5, -1.2, np.sin(a) * .5]
-    lms[:, 12] = [-np.cos(a) * .5, -1.2, -np.sin(a) * .5]
+    a = np.radians(np.broadcast_to(np.asarray(twist_deg, dtype=float), (frames,)))
+    lms[:, 11] = np.stack([np.cos(a) * .5, np.full(frames, -1.2), np.sin(a) * .5], axis=1)
+    lms[:, 12] = np.stack([-np.cos(a) * .5, np.full(frames, -1.2), -np.sin(a) * .5], axis=1)
     return rep
 
 
@@ -90,7 +91,7 @@ def test_cheat_check_lean_and_twist():
     assert upright.check(make_rep(5)) == (None, None)
     reason, part = upright.check(make_rep(35))
     assert part == "trunk" and "lean forward" in reason
-    reason, part = upright.check(make_rep(5, twist_deg=40))
+    reason, part = upright.check(make_rep(5, twist_deg=np.linspace(0, 40, 30)))   # turns 40 deg during the rep
     assert part == "shoulders" and "twist" in reason
     assert rep_twist(make_rep(twist_deg=30))[0] == pytest.approx(30, abs=0.1)
 

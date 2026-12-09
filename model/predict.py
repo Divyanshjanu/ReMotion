@@ -68,6 +68,10 @@ class RepClassifier:
         self.last_good = None     # last feature vector, to fill gaps
         self.results = []         # (label, confidence) for every finished rep
 
+    def reset(self):
+        """Forget the rep in progress (countdown, rest between sets)."""
+        self.frames = []
+
     def update(self, features, knee_angle):
         """
         Feed one frame. Returns (label, confidence) when a rep has just finished,

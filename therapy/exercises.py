@@ -13,6 +13,8 @@ Squats also work without a reference (the 1D-CNN trained on our recordings).
 """
 from dataclasses import dataclass
 
+from vision.angles import MIN_REAL_KNEE_ANGLE
+
 
 @dataclass(frozen=True)
 class Exercise:
@@ -72,7 +74,7 @@ EXERCISES = {
         key="squat", name="Squat", body_part="knee and hip", angle="knee",
         lower_is_better=True, default_start=120, default_goal=90, one_side=False,
         correct="slow and deep, back straight", incorrect="only half way down or too fast",
-        cheat="chest leans far forward", rep_threshold=160, min_peak=155, max_peak=25, has_cnn=True,
+        cheat="chest leans far forward", rep_threshold=160, min_peak=155, max_peak=MIN_REAL_KNEE_ANGLE, has_cnn=True,
         best_label="Deepest knee bend", better_note="lower is deeper", short_angle="knee"),
     "sit_to_stand": Exercise(
         key="sit_to_stand", name="Sit to stand", body_part="knee and hip", angle="knee",

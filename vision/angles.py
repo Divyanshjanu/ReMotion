@@ -51,7 +51,8 @@ def trunk_lean(left_hip, right_hip, left_shoulder, right_shoulder, up=(0.0, -1.0
     return float(np.degrees(np.arccos(np.clip(cos, -1.0, 1.0))))
 
 
-MIN_REAL_KNEE_ANGLE = 30.0   # a knee cannot really bend tighter than this in a squat
+MIN_REAL_KNEE_ANGLE = 25.0   # a knee cannot really bend tighter than this in a squat
+                             # (also the squat's max_peak in therapy/exercises.py: one floor for both)
 
 
 def robust_low(values, percentile=10, floor=MIN_REAL_KNEE_ANGLE):

@@ -47,7 +47,7 @@ def main(hires=False):
     smooth = RollingMedian(window=5)
     up, calibrated, pts = (0.0, -1.0, 0.0), False, {}
 
-    with OakSource(size=size) as cam, mp_pose.Pose(min_detection_confidence=0.5,
+    with OakSource(size=size, enable_depth=True) as cam, mp_pose.Pose(min_detection_confidence=0.5,
                                                     min_tracking_confidence=0.5) as pose:
         while True:
             rgb, depth = cam.read()

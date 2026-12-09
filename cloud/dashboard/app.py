@@ -1,17 +1,28 @@
 """
 ReMotion - physiotherapist dashboard.
 
-Shows every saved session: reps, deepest knee bend, left vs right gap and level,
-with charts of progress over time. The Plans page lets the physiotherapist
-prescribe exercises for each patient (saved to data/plans/, used by the game).
+Shows every saved session, grouped by exercise: reps, the exercise's best angle
+(deepest knee bend for squats, highest arm raise for arm raises, ...), the left vs
+right gap on that exercise's joint, and level, with charts of progress over time.
+The Plans page lets the physiotherapist prescribe exercises for each patient
+(saved to data/plans/, used by the game).
 
-Run from the ReMotion folder:  python -m cloud.dashboard.app
-Then open http://127.0.0.1:5000 in your browser.
+Run from the ReMotion folder:
+    python -m cloud.dashboard.app                    # this computer only: http://127.0.0.1:5000
+    python -m cloud.dashboard.app --host 0.0.0.0     # on the Pi: any laptop or phone on the
+                                                     # same Wi-Fi opens http://remotion.local:5000
+--host 0.0.0.0 has no login: anyone on that network can see the numbers and edit
+plans, so use it on a home or demo network only.
 """
+import argparse
+import socket
+
 from flask import Flask, redirect, render_template_string, request, url_for
 
 from cloud.dashboard.charts import line_chart, stacked_bars
+from cloud.session import exercise_labels
 from cloud.upload import SESSIONS_DIR, load_local
+from vision.angles import symmetry_index
 from therapy.exercises import EXERCISES
 from therapy.plan import (PLANS_DIR, SIDES, PatientPlan, PlanItem, goal_progress, list_plans,
                           load_plan, save_plan)
@@ -87,25 +98,40 @@ PAGE = """
   {% set last = sessions[-1] %}
   <div class="tiles">
     <div class="tile"><div class="label">Sessions</div><div class="value">{{ sessions|length }}</div></div>
-    <div class="tile"><div class="label">Good reps (last session)</div><div class="value">{{ last.reps_correct }} / {{ last.reps_total }}</div></div>
-    <div class="tile"><div class="label">Best knee bend (last)</div><div class="value">{{ last.best_depth if last.best_depth is not none else "–" }}&deg;</div></div>
-    <div class="tile"><div class="label">Left vs right gap (last)</div><div class="value">{{ last.avg_symmetry_gap if last.avg_symmetry_gap is not none else "–" }}%</div></div>
+    <div class="tile"><div class="label">Good reps (last session, {{ last.exercise_name }})</div><div class="value">{{ last.reps_correct }} / {{ last.reps_total }}</div></div>
   </div>
 
-  <div class="charts">
-    <div class="card"><h2>Deepest knee bend per session (lower is deeper)</h2>{{ charts.depth|safe }}</div>
-    <div class="card"><h2>Left vs right gap per session (lower is better)</h2>{{ charts.sym|safe }}</div>
-    <div class="card"><h2>Reps per session</h2>{{ charts.reps|safe }}</div>
+  {% for g in groups %}
+  <h2 style="margin:26px 0 10px;font-size:19px">{{ g.name }} <span class="pill">{{ g.sessions|length }} session(s)</span></h2>
+  <div class="tiles">
+    <div class="tile"><div class="label">{{ g.best_label }} (last){% if g.better_note %} &middot; {{ g.better_note }}{% endif %}</div>
+      <div class="value">{{ g.last.best_depth if g.last.best_depth is not none else "–" }}{% if g.last.best_depth is not none %}&deg;{% endif %}</div></div>
+    <div class="tile"><div class="label">Left vs right {{ g.joint }} gap (last session)</div>
+      <div class="value">{{ g.last.avg_symmetry_gap if g.last.avg_symmetry_gap is not none else "–" }}{% if g.last.avg_symmetry_gap is not none %}%{% endif %}</div>
+      {% if g.last.avg_symmetry_gap is none and g.one_side %}<div class="muted" style="font-size:12px">one side at a time</div>{% endif %}</div>
+    {% if g.side_gap %}
+    <div class="tile"><div class="label">Left vs right {{ g.joint }} gap (latest left vs right session)</div>
+      <div class="value">{{ g.side_gap.gap }}%</div>
+      <div class="muted" style="font-size:12px">left {{ g.side_gap.left }}&deg; &middot; right {{ g.side_gap.right }}&deg;</div></div>
+    {% endif %}
   </div>
+  <div class="charts">
+    <div class="card"><h2>{{ g.best_label }} per session{% if g.better_note %} ({{ g.better_note }}){% endif %}</h2>{{ g.charts.best|safe }}</div>
+    <div class="card"><h2>Left vs right {{ g.joint }} gap per session (lower is better)</h2>{{ g.charts.sym|safe }}</div>
+    <div class="card"><h2>{{ g.name }}: reps per session</h2>{{ g.charts.reps|safe }}</div>
+  </div>
+  {% endfor %}
 
   <div class="card" style="margin-top:18px">
     <h2>All sessions</h2>
     <table>
-      <tr><th>Date</th><th>Exercise</th><th>Good</th><th>Shallow</th><th>Cheat</th><th>Best bend</th><th>Gap</th><th>Level</th></tr>
+      <tr><th>Date</th><th>Exercise</th><th>Side</th><th>Good</th><th>Not far enough</th><th>Form</th><th>Cheat</th><th>Best angle</th><th>L/R gap</th><th>Level</th></tr>
       {% for s in sessions|reverse %}
-      <tr><td>{{ s.date }}</td><td>{{ s.exercise }}</td><td>{{ s.reps_correct }}</td><td>{{ s.reps_incorrect }}</td>
-          <td>{{ s.reps_cheat }}</td><td>{{ s.best_depth if s.best_depth is not none else "–" }}&deg;</td>
-          <td>{{ s.avg_symmetry_gap if s.avg_symmetry_gap is not none else "–" }}%</td><td>{{ s.level or "–" }}</td></tr>
+      <tr><td>{{ s.date }}</td><td>{{ s.exercise_name }}</td><td>{{ s.side or "both" }}</td><td>{{ s.reps_correct }}</td><td>{{ s.reps_incorrect }}</td>
+          <td>{{ s.reps_form or 0 }}</td><td>{{ s.reps_cheat }}</td>
+          <td>{% if s.best_depth is not none %}{{ s.best_depth }}&deg; <span class="muted">{{ s.short_angle }}</span>{% else %}–{% endif %}</td>
+          <td>{% if s.avg_symmetry_gap is not none %}{{ s.avg_symmetry_gap }}% <span class="muted">{{ s.short_angle }}</span>{% else %}–{% endif %}</td>
+          <td>{{ s.level or "–" }}</td></tr>
       {% endfor %}
     </table>
   </div>
@@ -117,21 +143,65 @@ PAGE = """
 """
 
 
-def build_charts(sessions):
-    """SVG charts for the dashboard (empty strings when there are no sessions)."""
+def with_labels(session):
+    """A session plus its exercise's names (older summaries did not store them)."""
+    labels = exercise_labels(session.get("exercise", ""))
+    out = dict(session)
+    out.setdefault("best_label", labels["best_label"])
+    out.setdefault("better_note", labels["better_note"])
+    out["exercise_name"] = labels["name"]
+    out["short_angle"] = session.get("symmetry_joint") or labels["short_angle"]
+    out.setdefault("side", "both")
+    return out
+
+
+def side_gap(sessions):
+    """
+    For exercises done one side at a time: symmetry index between the latest left
+    session and the latest right session (best good rep of each). None if either is missing.
+    """
+    best = {}
+    for s in sessions:                                   # oldest -> newest, so the latest wins
+        if s.get("side") in ("left", "right") and s.get("best_depth") is not None:
+            best[s["side"]] = s["best_depth"]
+    if "left" not in best or "right" not in best:
+        return None
+    return {"left": best["left"], "right": best["right"],
+            "gap": round(symmetry_index(best["left"], best["right"]), 1)}
+
+
+def build_charts(sessions, best_label="Best angle", joint="joint"):
+    """SVG charts for one exercise's sessions (empty strings when there are none)."""
     if not sessions:
-        return {"depth": "", "sym": "", "reps": ""}
+        return {"best": "", "sym": "", "reps": ""}
     labels = [s["date"][5:10] for s in sessions]          # "MM-DD"
     return {
-        "depth": line_chart(labels, [s.get("best_depth") for s in sessions], "#3b6fd8",
-                            "Deepest knee bend per session", "°"),
+        "best": line_chart(labels, [s.get("best_depth") for s in sessions], "#3b6fd8",
+                           f"{best_label} per session", "°"),
         "sym": line_chart(labels, [s.get("avg_symmetry_gap") for s in sessions], "#d8743b",
-                          "Left vs right gap per session", "%"),
+                          f"Left vs right {joint} gap per session", "%"),
         "reps": stacked_bars(labels, [
             ("Good", [s["reps_correct"] for s in sessions], "#3fae6a"),
-            ("Shallow", [s["reps_incorrect"] for s in sessions], "#e0a23b"),
-            ("Cheat", [s["reps_cheat"] for s in sessions], "#d84a4a")], "Reps per session"),
+            ("Not far enough", [s["reps_incorrect"] for s in sessions], "#e0a23b"),
+            ("Form / cheat", [s["reps_cheat"] + (s.get("reps_form") or 0) for s in sessions], "#d84a4a")],
+            "Reps per session"),
     }
+
+
+def exercise_groups(sessions):
+    """Sessions split by exercise, each with its own labels, charts and side-vs-side gap."""
+    groups = {}
+    for s in sessions:
+        groups.setdefault(s.get("exercise", ""), []).append(s)
+    out = []
+    for key, items in groups.items():
+        labels = exercise_labels(key)
+        out.append({"key": key, "name": labels["name"], "best_label": labels["best_label"],
+                    "better_note": labels["better_note"], "joint": labels["short_angle"],
+                    "one_side": labels["one_side"], "sessions": items, "last": items[-1],
+                    "charts": build_charts(items, labels["best_label"], labels["short_angle"]),
+                    "side_gap": side_gap(items)})
+    return out
 
 
 PLANS_PAGE = """
@@ -276,7 +346,7 @@ def create_app(folder=SESSIONS_DIR, plans_folder=PLANS_DIR):
     @app.route("/")
     def index():
         patient = request.args.get("patient")
-        sessions = load_local(folder, patient)
+        sessions = [with_labels(s) for s in load_local(folder, patient)]
         plan = None
         if patient:
             try:
@@ -284,7 +354,7 @@ def create_app(folder=SESSIONS_DIR, plans_folder=PLANS_DIR):
             except FileNotFoundError:
                 plan = None
         return render_template_string(PAGE, style=STYLE, sessions=sessions, patient=patient,
-                                      charts=build_charts(sessions), patients=patient_names(),
+                                      groups=exercise_groups(sessions), patients=patient_names(),
                                       plan=plan, plan_rows=plan_rows(plan, sessions) if plan else [])
 
     @app.route("/plans", methods=["GET", "POST"])
@@ -315,5 +385,30 @@ def create_app(folder=SESSIONS_DIR, plans_folder=PLANS_DIR):
     return app
 
 
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description="ReMotion physiotherapist dashboard")
+    parser.add_argument("--host", default="127.0.0.1",
+                        help="127.0.0.1 = this computer only; 0.0.0.0 = every device on the network")
+    parser.add_argument("--port", type=int, default=5000)
+    return parser.parse_args(argv)
+
+
+def addresses(host, port):
+    """The links to print for the user."""
+    if host not in ("0.0.0.0", "::"):
+        return [f"http://{host}:{port}"]
+    name = socket.gethostname().split(".")[0]
+    return [f"http://{name}.local:{port}", f"http://127.0.0.1:{port}"]
+
+
+def main(argv=None, app=None):
+    args = parse_args(argv)
+    app = app or create_app()
+    print("Dashboard: " + "  or  ".join(addresses(args.host, args.port)))
+    if args.host in ("0.0.0.0", "::"):
+        print("Open to every device on this network (no login). Ctrl+C to stop.")
+    app.run(host=args.host, port=args.port, debug=False)
+
+
 if __name__ == "__main__":
-    create_app().run(debug=False)
+    main()

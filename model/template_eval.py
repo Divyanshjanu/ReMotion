@@ -16,8 +16,8 @@ Methods
 Test sets
     seen     IntelliRehabDS, people never seen in training (5 folds by person)
     unseen   same, but the test EXERCISE is also left out of training
-    squat    OUR recordings: no squat and none of us was ever in training,
-             and the threshold comes from IntelliRehabDS only
+    ours     OUR recordings, per exercise (squat, arm raise, ...): none of us was
+             ever in training, and the threshold comes from IntelliRehabDS only
 
 Metrics: AUC (1.0 = every incorrect rep scored above every correct one, 0.5 = chance)
 with a 95% bootstrap interval over (person, exercise) groups, and balanced accuracy
@@ -25,6 +25,7 @@ using a distance threshold fitted on the TRAINING people only.
 
 From the ReMotion folder (takes about 15-20 minutes):
     python -m model.template_eval
+    python -m model.template_eval --skip-public     # only our recordings, about a minute
 """
 import argparse
 import json
@@ -186,28 +187,35 @@ def crossval(data, methods, unseen, epochs, folds=5, seed=0):
     return {m: {k: np.concatenate(v) for k, v in r.items()} for m, r in out.items() if r["score"]}
 
 
-# ---------- our squats ----------
+# ---------- our recordings (any exercise) ----------
 
-def squat_scores(pattern, methods, threshold):
-    """Self-reference test on our own recordings with the final IntelliRehabDS encoder."""
-    from model.dataset import CLASSES, load_session, make_rep_samples
+def our_scores(pattern, exercise, methods, encoder, threshold):
+    """
+    Self-reference test on our own recordings of one exercise, with the final
+    IntelliRehabDS encoder: per person, the first 3 correct reps are the reference.
+    Reps are cut exactly like the live game does (model/session_reps.py).
+    """
     from model.evaluate import group_by_person
-    groups = group_by_person(pattern)
+    from model.recorder import exercise_of
+    from model.session_reps import session_reps
     X, label, person, order = [], [], [], []
-    for name, paths in groups.items():
+    for name, paths in group_by_person(pattern).items():
         n = 0
-        for path in sorted(paths):                       # file names start with the date: time order
-            Xs, ys = make_rep_samples(*load_session(path))
-            for x, y in zip(Xs, ys):
-                if CLASSES[y] != "idle":
-                    X.append(x); label.append(CLASSES[y]); person.append(name); order.append(n)
-                    n += 1
+        for path in sorted(paths):                       # file names end with the date: time order
+            if exercise_of(path) != exercise:
+                continue
+            for rep in session_reps(path, exercise):
+                if rep.label == "idle":
+                    continue
+                X.append(rep.sample); label.append(rep.label); person.append(name); order.append(n)
+                n += 1
     if not X:
         return {}, {}
     X, label, person, order = np.stack(X), np.array(label), np.array(person), np.array(order)
     is_correct = label == "correct"
     test_groups = reference_groups(person, order, is_correct)
-    encoder = load_encoder() if "supcon" in methods and Path(ENCODER_PATH).exists() else None
+    if not test_groups:
+        return {}, {}
     out = {}
     for method in methods:
         if method == "ce":
@@ -215,7 +223,7 @@ def squat_scores(pattern, methods, threshold):
         if method == "supcon":
             if encoder is None:
                 continue
-            score, group = score_groups(test_groups, X, embed(encoder, X), "emb")
+            score, group = score_groups(test_groups, X, encoder(X), "emb")
         else:
             score, group = score_groups(test_groups, X, None, method)
         bad = np.concatenate([~is_correct[t] for _, t in test_groups])
@@ -239,59 +247,93 @@ def table(results, with_ba=True):
     return lines
 
 
-def main(folder, pattern, methods, epochs, report_path):
-    data = intellirehab.load_table(folder)
-    lines = ["# Reference-rep judging (physio shows 3 correct reps, ReMotion compares)", "",
-             f"IntelliRehabDS: {len(data['X'])} reps, {len(set(data['subject']))} people. "
-             f"First {REF_REPS} correct reps of each person and exercise = reference.", ""]
-    for unseen in (False, True):
-        title = "Unseen exercises (exercise left out of training)" if unseen else "Seen exercises, unseen people"
-        print(f"Running: {title}")
-        res = crossval(data, methods, unseen, epochs)
-        lines += [f"## {title}", ""] + table(res, lambda m: True) + [""]
+def section_metrics(results, prefix, with_ba):
+    out = {}
+    for method, r in results.items():
+        out[f"{prefix}.{method}.auc"] = auc(r["score"], r["bad"])
+        if with_ba(method):
+            out[f"{prefix}.{method}.balanced_accuracy"] = balanced_accuracy(r["pred_bad"], r["bad"])
+    return out
 
-    # Final encoder + threshold for live use: everyone in IntelliRehabDS
+
+def main(folder, pattern, methods, epochs, report_path, skip_public=False):
+    lines = ["# Reference-rep judging (physio shows 3 correct reps, ReMotion compares)", ""]
     threshold = None
-    if "supcon" in methods:
-        keys = np.char.add(data["subject"].astype(str), np.char.add("_g", data["gesture"].astype(str)))
-        order = np.char.add(data["session"].astype(str), np.char.zfill(data["rep"].astype(str), 4))
-        is_correct = data["correct"] == 1
-        encoder = train_encoder(data["X"], targets(data["gesture"], data["correct"]), epochs=epochs)
-        encoder.save(ENCODER_PATH)
-        export_tflite(encoder)
-        groups = reference_groups(keys, order, is_correct)
-        score, _ = score_groups(groups, data["X"], embed(encoder, data["X"]), "emb")
-        threshold = fit_threshold(score, np.concatenate([~is_correct[t] for _, t in groups]))
-        ENCODER_PATH.with_suffix(".json").write_text(json.dumps(
-            {"trained_on": "IntelliRehabDS (Miron et al. 2021), CC BY 4.0", "reps": int(len(data["X"])),
-             "people": len(set(data["subject"])), "epochs": epochs, "loss": "supervised contrastive",
-             "reference_reps": REF_REPS, "threshold": threshold}, indent=2))
-        print(f"Saved {ENCODER_PATH} (threshold {threshold:.3f})")
+    metrics = {}
+    if not skip_public:
+        data = intellirehab.load_table(folder)
+        lines += [f"IntelliRehabDS: {len(data['X'])} reps, {len(set(data['subject']))} people. "
+                  f"First {REF_REPS} correct reps of each person and exercise = reference.", ""]
+        for unseen in (False, True):
+            title = "Unseen exercises (exercise left out of training)" if unseen else "Seen exercises, unseen people"
+            print(f"Running: {title}")
+            res = crossval(data, methods, unseen, epochs)
+            lines += [f"## {title}", ""] + table(res, lambda m: True) + [""]
+            metrics.update(section_metrics(res, "unseen_exercise" if unseen else "seen_exercise", lambda m: True))
 
-    squat, counts = squat_scores(pattern, methods, threshold if threshold is not None else 0.0)
-    if squat:
-        lines += ["## Our squats (exercise, people and camera all new to the encoder)", "",
+        # Final encoder + threshold for live use: everyone in IntelliRehabDS
+        if "supcon" in methods:
+            keys = np.char.add(data["subject"].astype(str), np.char.add("_g", data["gesture"].astype(str)))
+            order = np.char.add(data["session"].astype(str), np.char.zfill(data["rep"].astype(str), 4))
+            is_correct = data["correct"] == 1
+            encoder = train_encoder(data["X"], targets(data["gesture"], data["correct"]), epochs=epochs)
+            encoder.save(ENCODER_PATH)
+            export_tflite(encoder)
+            groups = reference_groups(keys, order, is_correct)
+            score, _ = score_groups(groups, data["X"], embed(encoder, data["X"]), "emb")
+            threshold = fit_threshold(score, np.concatenate([~is_correct[t] for _, t in groups]))
+            ENCODER_PATH.with_suffix(".json").write_text(json.dumps(
+                {"trained_on": "IntelliRehabDS (Miron et al. 2021), CC BY 4.0", "reps": int(len(data["X"])),
+                 "people": len(set(data["subject"])), "epochs": epochs, "loss": "supervised contrastive",
+                 "reference_reps": REF_REPS, "threshold": threshold}, indent=2))
+            print(f"Saved {ENCODER_PATH} (threshold {threshold:.3f})")
+    else:
+        lines += ["(IntelliRehabDS part skipped: --skip-public; saved encoder and threshold used.)", ""]
+
+    from model.embedding import Encoder
+    from model.recorder import exercise_of
+    from therapy.exercises import EXERCISES
+    encoder = Encoder() if Path(ENCODER_PATH).exists() else None
+    if threshold is None and encoder is not None:
+        threshold = encoder.threshold
+    import glob
+    exercises = sorted({exercise_of(p) for p in glob.glob(pattern)} - {None})
+    for exercise in exercises:
+        ours, counts = our_scores(pattern, exercise, methods, encoder, threshold or 0.0)
+        if not ours:
+            continue
+        lines += [f"## Our recordings: {EXERCISES[exercise].name} (people and camera new to the encoder)", "",
                   "Bad = incorrect or cheat. Threshold for supcon fitted on IntelliRehabDS only.", ""]
-        lines += table(squat, lambda m: m == "supcon") + [""]
+        lines += table(ours, lambda m: m == "supcon") + [""]
+        metrics.update(section_metrics(ours, f"ours.{exercise}", lambda m: m == "supcon"))
         lines += ["Reps per person: " + ", ".join(f"{p} {c}" for p, c in counts.items()), ""]
     lines += ["## Limits", "",
               "- AUC is threshold-free; balanced accuracy depends on one global distance threshold.",
               "- The reference is the person's own first correct reps (done with the physio), "
               "so ReMotion checks consistency with that, not an absolute standard.",
-              "- IntelliRehabDS uses Kinect; our recordings use MediaPipe on the OAK-D."]
+              "- IntelliRehabDS uses Kinect; our recordings use MediaPipe on the OAK-D.",
+              "- With few people the 95% intervals are wide; treat them as rough."]
     text = "\n".join(lines) + "\n"
     Path(report_path).parent.mkdir(parents=True, exist_ok=True)
     Path(report_path).write_text(text)
     print(text)
     print(f"Saved {report_path}")
+    from model.tracking import track
+    if threshold is not None:
+        metrics["threshold"] = threshold
+    track("reference-judging", "template_eval", params={"methods": " ".join(methods), "epochs": epochs,
+          "reference_reps": REF_REPS, "skip_public": skip_public, "ours": pattern},
+          metrics=metrics, artifacts=[report_path, ENCODER_PATH.with_suffix(".json")])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", default=intellirehab.DEFAULT_FOLDER)
-    parser.add_argument("--squats", default="data/raw/squat_*.csv")
+    parser.add_argument("--ours", default="data/raw/*.csv", help="our recordings (any exercise)")
+    parser.add_argument("--skip-public", action="store_true",
+                        help="only our recordings, with the saved encoder (fast, about a minute)")
     parser.add_argument("--methods", nargs="+", default=METHODS)
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--report", default="docs/template_eval.md")
     args = parser.parse_args()
-    main(args.data, args.squats, args.methods, args.epochs, args.report)
+    main(args.data, args.ours, args.methods, args.epochs, args.report, args.skip_public)

@@ -1,0 +1,8 @@
+{
+  "epochs": 30,
+  "public_files": 2590,
+  "our_recordings": 7,
+  "train_minutes": 15.9,
+  "git_commit": "da758054e48878a95776638cd03c7f3e3edafff0",
+  "platform": "azure-container-instances"
+}

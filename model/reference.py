@@ -83,6 +83,8 @@ class RepSegmenter:
         self.min_frames = min_frames
         self.frames, self.angles = [], []
         self.last_good = None
+        self.ignored = 0
+        self.ignored_peaks = []       # best angle of every rep thrown away (to check the limits)
 
     def update(self, features, angle):
         """Feed one frame. Returns (rep [30, 102], best angle) when a rep has just ended."""
@@ -99,7 +101,12 @@ class RepSegmenter:
             return None
         done = None
         if len(self.frames) >= self.min_frames:
-            done = (resample(np.stack(self.frames)).astype(np.float32), self._best())
+            best = self._best()
+            if self.exercise.plausible(best):
+                done = (resample(np.stack(self.frames)).astype(np.float32), best)
+            else:
+                self.ignored += 1             # noise or a misread pose, not a rep
+                self.ignored_peaks.append(best)
         self.frames, self.angles = [], []
         return done
 
@@ -109,6 +116,67 @@ class RepSegmenter:
         if values.size == 0:
             return None
         return float(np.percentile(values, 10 if self.exercise.lower_is_better else 90))
+
+
+def consistent(peaks, tolerance=25.0):
+    """
+    Index of a reference rep that is far from the others (|peak - median| > tolerance),
+    or None if they agree. The physio's reference reps should all look alike.
+    """
+    if len(peaks) < 3:
+        return None
+    gaps = np.abs(np.asarray(peaks, dtype=float) - np.median(peaks))
+    worst = int(np.argmax(gaps))
+    return worst if gaps[worst] > tolerance else None
+
+
+# ---------- explicit cheat checks ----------
+LEAN_LIMIT = 20.0      # deg: forward trunk lean that is always a cheat (if the reference was upright)
+TWIST_LIMIT = 25.0     # deg: shoulder line turned away from square
+CHEAT_MARGIN = 15.0    # deg allowed above what the physio's own reference reps showed
+L_SH, R_SH = 11, 12
+
+
+def rep_lean(rep):
+    """Calibrated trunk lean per frame of a rep (feature column 2), in degrees."""
+    return np.asarray(rep)[:, 2] * 180.0
+
+
+def rep_twist(rep):
+    """Shoulder twist per frame from the landmark features (same formula as vision/pose3d)."""
+    lms = np.asarray(rep)[:, N_ANGLES:].reshape(len(rep), -1, 3)
+    d = lms[:, L_SH] - lms[:, R_SH]
+    return np.degrees(np.arctan2(d[:, 2], d[:, 0]))
+
+
+class CheatCheck:
+    """
+    Explicit cheat rules, judged on the rep's features so the live rep and the
+    reference are measured the same way:
+      lean   90th-percentile trunk lean > max(20 deg, reference + 15 deg)
+      twist  90th-percentile shoulder twist (vs the reference's usual twist)
+             > max(25 deg, reference + 15 deg)
+    Limits follow the reference, so exercises that need some lean (a deep squat)
+    are not flagged for the lean the physio accepted.
+    """
+
+    def __init__(self, reference_reps):
+        ref = np.asarray(reference_reps)
+        lean = np.concatenate([rep_lean(r) for r in ref])
+        twist = np.concatenate([rep_twist(r) for r in ref])
+        self.twist0 = float(np.median(twist))
+        self.lean_limit = max(LEAN_LIMIT, float(np.percentile(lean, 90)) + CHEAT_MARGIN)
+        self.twist_limit = max(TWIST_LIMIT, float(np.percentile(np.abs(twist - self.twist0), 90)) + CHEAT_MARGIN)
+
+    def check(self, rep):
+        """(reason, part) if the rep cheats, else (None, None)."""
+        lean = float(np.percentile(rep_lean(rep), 90))
+        if lean > self.lean_limit:
+            return f"Don't lean forward ({lean:.0f} deg)", "trunk"
+        twist = float(np.percentile(np.abs(rep_twist(rep) - self.twist0), 90))
+        if twist > self.twist_limit:
+            return f"Don't twist your shoulders ({twist:.0f} deg)", "shoulders"
+        return None, None
 
 
 def worst_part(rep, reference_rep):
@@ -137,6 +205,7 @@ class RepJudge:
         self.ref_z = encoder(reference.reps)
         base = threshold if threshold is not None else getattr(encoder, "threshold", 0.5)
         self.threshold = base / max(strictness, 1e-6)     # stricter = smaller allowed distance
+        self.cheat = CheatCheck(reference.reps)
 
     def judge(self, rep):
         z = self.encoder(rep[None])

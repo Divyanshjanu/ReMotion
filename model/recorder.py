@@ -37,6 +37,16 @@ def person_of(path):
     return None
 
 
+def exercise_of(path):
+    """Exercise key from a file like arm_raise_mirza_20261203_101010.csv (None if unknown)."""
+    from therapy.exercises import EXERCISES
+    stem = Path(path).stem
+    for key in sorted(EXERCISES, key=len, reverse=True):
+        if stem.startswith(key + "_"):
+            return key
+    return None
+
+
 class SessionRecorder:
     """Writes frames to data/raw/<exercise>_<person>_<date>_<time>.csv (person is optional)."""
 

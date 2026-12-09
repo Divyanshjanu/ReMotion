@@ -129,6 +129,10 @@ def main(epochs=40, pattern="data/raw/squat_*.csv", augment_copies=5):
         {"classes": CLASSES, "window": WINDOW, "features": NUM_FEATURES,
          "val_accuracy": acc}, indent=2))
     print(f"\nSaved model to {SAVE_DIR / 'remotion_1dcnn.keras'}")
+    from model.tracking import track
+    track("1dcnn-classifier", "train", params={"epochs": epochs, "data": pattern,
+          "augment_copies": augment_copies, "train_real": real, "val": len(y_val)},
+          metrics={"val_accuracy": acc}, artifacts=[SAVE_DIR / "remotion_1dcnn.json"])
     return acc
 
 

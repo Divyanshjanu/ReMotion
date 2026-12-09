@@ -67,6 +67,20 @@ def knee_angle_3d(points, side):
     return joint_angle(points[hip], points[knee], points[ankle])
 
 
+def shoulder_twist_3d(points):
+    """
+    Rotation of the shoulder line around the vertical axis, in degrees (signed):
+    0 = shoulders square to the camera; it grows when one shoulder comes forward
+    (its z gets smaller than the other's). Uses MediaPipe world x and z. None if missing.
+    """
+    if L_SHOULDER not in points or R_SHOULDER not in points:
+        return None
+    d = points[L_SHOULDER] - points[R_SHOULDER]
+    if abs(d[0]) < 1e-9 and abs(d[2]) < 1e-9:
+        return None
+    return float(np.degrees(np.arctan2(d[2], d[0])))
+
+
 def trunk_vector_3d(points):
     """3D vector from the hip midpoint to the shoulder midpoint, or None."""
     needed = (L_HIP, R_HIP, L_SHOULDER, R_SHOULDER)

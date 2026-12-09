@@ -85,6 +85,14 @@ with check:
             df = pd.DataFrame(out["reps"])
             st.dataframe(df[["rep", "recorded_label", "verdict", "message", "distance", "best_angle"]],
                          use_container_width=True, hide_index=True)
+            st.write("Recorded label (rows) vs ReMotion's verdict (columns). "
+                     "'ignored' = movements the rep cutter threw away as not a real rep.")
+            st.dataframe(pd.DataFrame(out["crosstab"]).T, use_container_width=True)
+            if out["ignored"]:
+                lo, hi = out["plausible_range"]
+                with st.expander(f"{len(out['ignored'])} movement(s) ignored "
+                                 f"(best angle outside {lo:.0f}-{hi:.0f} deg)"):
+                    st.dataframe(pd.DataFrame(out["ignored"]), use_container_width=True, hide_index=True)
             judged = df[df["verdict"] != "reference"].set_index("rep")
             if not judged.empty:
                 st.write("Distance to the nearest reference rep (above the threshold = form is off)")

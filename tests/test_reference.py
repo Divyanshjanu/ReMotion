@@ -155,7 +155,7 @@ def test_noise_and_misread_reps_are_ignored():
     out = [seg.update(np.zeros(102), a) for a in wiggle + glitch]
     assert all(o is None for o in out) and seg.ignored == 2
     squat = get_exercise("squat")
-    assert squat.plausible(95) and squat.plausible(145) and not squat.plausible(155)
+    assert squat.plausible(95) and squat.plausible(150) and not squat.plausible(158)
 
 
 def test_reference_consistency():

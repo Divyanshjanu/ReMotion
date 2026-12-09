@@ -84,6 +84,7 @@ class RepSegmenter:
         self.frames, self.angles = [], []
         self.last_good = None
         self.ignored = 0
+        self.ignored_peaks = []       # best angle of every rep thrown away (to check the limits)
 
     def update(self, features, angle):
         """Feed one frame. Returns (rep [30, 102], best angle) when a rep has just ended."""
@@ -105,6 +106,7 @@ class RepSegmenter:
                 done = (resample(np.stack(self.frames)).astype(np.float32), best)
             else:
                 self.ignored += 1             # noise or a misread pose, not a rep
+                self.ignored_peaks.append(best)
         self.frames, self.angles = [], []
         return done
 

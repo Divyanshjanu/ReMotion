@@ -27,6 +27,7 @@ REMOTION_LOAD_CLIENTS=50 REMOTION_LOAD_REQUESTS=20 python -m pytest tests/test_l
 
 | Type | What it checks | Where |
 | --- | --- | --- |
+| Sessions to the cloud | `POST /sessions` validation and API key, Blob Storage backend (mocked container), local fallback without credentials, upload from the game (HTTP mocked: success, offline, refused), real HTTP round trip, Save button in the web app | `test_azure_sessions.py` |
 | Deployment smoke test | Before an image is pushed to Azure Container Registry: the API container starts and `/health` answers; the training image imports TensorFlow, MLflow, the Azure Blob client and the training code | `.github/workflows/deploy.yml` |
 | Unit | Training job storage helpers with a fake Blob container: download keeps folders, upload skips missing files, run names, commit id from `GIT_COMMIT` | `test_train_job.py` |
 | System (manual) | Deployed API: `curl <api>/health` returns `"status":"ok"` and `backend: tflite`; deployed Streamlit app analyses `squat_aradhya_20261128_221828.csv` with the same verdicts as the local run | [cloud.md](cloud.md) |

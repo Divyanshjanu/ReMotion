@@ -18,7 +18,7 @@ COPY model/__init__.py model/dataset.py model/embedding.py model/reference.py mo
 COPY model/saved_models/rep_encoder.tflite model/saved_models/rep_encoder.json model/saved_models/
 COPY vision/__init__.py vision/angles.py vision/pose3d.py vision/exercise_angles.py vision/
 COPY therapy/ therapy/
-COPY cloud/__init__.py cloud/session.py cloud/upload.py cloud/
+COPY cloud/__init__.py cloud/session.py cloud/upload.py cloud/storage.py cloud/
 RUN mkdir -p /app/data/sessions /app/data/references \
     && useradd --create-home remotion && chown -R remotion /app
 USER remotion

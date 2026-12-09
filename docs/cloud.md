@@ -14,6 +14,25 @@ Subscription: Azure for Students. Everything is in resource group `remotion-rg`,
 | Container Instances | `remotion-train-run1` (deleted after the run) | One training run: 2 vCPU, 4 GB, restart policy Never |
 | Log Analytics workspace | created with the environment | Container logs |
 
+## Session summaries: Pi and web app -> Azure
+
+1. The game always saves the summary on the device (`data/sessions/`). With `--api-url`
+   (or `$REMOTION_API`) it also sends it to `POST /sessions` (5 s timeout; offline only prints a
+   warning). `$REMOTION_API_KEY` is sent as the `X-API-Key` header.
+2. The web app's "Check a recording" tab has *Save session to Patient progress*: `/analyze`
+   returns a summary when a patient name is given, and the button posts it to `POST /sessions`.
+3. The API stores summaries in Azure Blob Storage (container `sessions` in `remotiondata2026`)
+   when `AZURE_STORAGE_CONNECTION_STRING` is set, else in `$REMOTION_DATA/sessions/`
+   (`cloud/storage.py`). `GET /patients` and `GET /sessions/{patient}` read the same place,
+   so sessions survive container restarts. With `REMOTION_API_KEY` set, writes need the key.
+
+```bash
+# On the Pi: upload every finished session to the Azure API
+export REMOTION_API=https://remotion-api.ambitiousflower-47adba64.canadacentral.azurecontainerapps.io
+export REMOTION_API_KEY=<the key>
+python -m experiments.play --headless --exercise arm_raise --patient divyansh
+```
+
 ## How an image gets to Azure
 
 ACR Tasks (`az acr build`) are blocked on student subscriptions (`TasksOperationsNotAllowed`), so

@@ -5,7 +5,7 @@ FROM python:3.11-slim
 ARG GIT_COMMIT=unknown
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
     MLFLOW_TRACKING_URI=sqlite:///mlflow.db REMOTION_PLATFORM=azure-container-apps-job \
-    GIT_COMMIT=${GIT_COMMIT}
+    GIT_COMMIT=${GIT_COMMIT} GIT_PYTHON_REFRESH=quiet
 WORKDIR /app
 
 COPY requirements-train.txt .

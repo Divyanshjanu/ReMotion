@@ -18,6 +18,7 @@ import requests
 import streamlit as st
 
 API = os.environ.get("REMOTION_API", "http://localhost:8000").rstrip("/")
+API_KEY = os.environ.get("REMOTION_API_KEY")       # only needed when the API requires it
 TIMEOUT = 60
 
 BRAND = "#4f46e5"
@@ -300,13 +301,27 @@ with st.sidebar:
 
 check, progress = st.tabs(["Check a recording", "Patient progress"])
 
+def save_summary(summary):
+    """POST /sessions; returns (ok, message)."""
+    headers = {"X-API-Key": API_KEY} if API_KEY else {}
+    try:
+        r = requests.post(f"{API}/sessions", json=summary, headers=headers, timeout=TIMEOUT)
+    except requests.RequestException as err:
+        return False, f"API call failed: {err}"
+    if r.status_code != 201:
+        return False, f"{r.status_code}: {error_text(r)}"
+    return True, f"Saved to Patient progress ({r.json().get('storage')})"
+
+
 with check:
+    one_sided = {e["key"]: e.get("one_side", False) for e in exercises}
     with card():
         st.markdown("**Upload a session** recorded with `experiments.record_session`. ReMotion cuts it into reps "
                     "like the live game and judges each one.")
         c1, c2, c3 = st.columns(3)
         exercise = c1.selectbox("Exercise", list(names), format_func=names.get)
-        patient = c2.text_input("Patient", "", placeholder="optional: uses their saved physio reference")
+        side = c1.selectbox("Side", ["left", "right"]) if one_sided.get(exercise) else None
+        patient = c2.text_input("Patient", "", placeholder="needed to save; uses their physio reference")
         use_target = c3.checkbox("Check a target angle")
         target = c3.number_input("Target angle (deg)", value=100.0, step=5.0) if use_target else None
         upload = st.file_uploader("Session CSV", type=["csv"])
@@ -318,6 +333,8 @@ with check:
             data["patient"] = patient.strip()
         if target is not None:
             data["target"] = str(target)
+        if side:
+            data["side"] = side
         with st.spinner("Judging reps..."):
             try:
                 r = requests.post(f"{API}/analyze", files={"file": (upload.name, upload.getvalue(), "text/csv")},
@@ -326,41 +343,62 @@ with check:
                 st.error(f"API call failed: {err}")
                 st.stop()
         if r.status_code != 200:
+            st.session_state.pop("analysis", None)
             st.error(f"{r.status_code}: {error_text(r)}")
         else:
-            out = r.json()
-            st.markdown(count_cards(out["counts"]), unsafe_allow_html=True)
-            st.markdown(f'<div class="rm-meta">{html.escape(names.get(exercise, exercise))} · reference: '
-                        f"{html.escape(out['reference'])} · distance threshold {out['threshold']}"
-                        + (f" · target {target:.0f}°" if target is not None else "") + "</div>",
-                        unsafe_allow_html=True)
+            # kept across reruns, so the Save button below still has the result after its click
+            st.session_state["analysis"] = {"out": r.json(), "exercise": exercise, "target": target,
+                                            "file": upload.name, "saved": False}
 
+    shown = st.session_state.get("analysis")
+    if shown is not None:
+        out, shown_exercise, shown_target = shown["out"], shown["exercise"], shown["target"]
+        st.markdown(count_cards(out["counts"]), unsafe_allow_html=True)
+        st.markdown(f'<div class="rm-meta">{html.escape(names.get(shown_exercise, shown_exercise))} · '
+                    f"{html.escape(shown['file'])} · reference: {html.escape(out['reference'])} · "
+                    f"distance threshold {out['threshold']}"
+                    + (f" · target {shown_target:.0f}°" if shown_target is not None else "") + "</div>",
+                    unsafe_allow_html=True)
+
+        summary = out.get("summary")
+        if summary is None:
+            st.caption("Type a patient name above and analyze again to save this session to Patient progress.")
+        elif shown["saved"]:
+            st.success(f"Saved for {summary['patient']}: see the Patient progress tab.")
+        elif st.button("Save session to Patient progress"):
+            ok, message = save_summary(summary)
+            if ok:
+                shown["saved"] = True
+                st.success(f"{message} for {summary['patient']}.")
+            else:
+                st.error(message)
+
+        with card():
+            st.subheader("Rep timeline")
+            st.markdown(rep_strip(out["reps"]) + legend(VERDICTS), unsafe_allow_html=True)
+
+        chart = distance_chart(out["reps"], out["threshold"])
+        if chart is not None:
             with card():
-                st.subheader("Rep timeline")
-                st.markdown(rep_strip(out["reps"]) + legend(VERDICTS), unsafe_allow_html=True)
+                st.subheader("Distance to the nearest reference rep")
+                st.caption("Above the dashed line = the rep's form is off. Hover a dot for the coach message.")
+                st.altair_chart(chart, use_container_width=True, theme=None)
 
-            chart = distance_chart(out["reps"], out["threshold"])
-            if chart is not None:
-                with card():
-                    st.subheader("Distance to the nearest reference rep")
-                    st.caption("Above the dashed line = the rep's form is off. Hover a dot for the coach message.")
-                    st.altair_chart(chart, use_container_width=True, theme=None)
-
-            table, crosstab, ignored = st.tabs(["Rep table", "Recorded label vs verdict",
-                                                f"Ignored movements ({len(out['ignored'])})"])
-            with table:
-                st.dataframe(rep_table(out["reps"]), hide_index=True)
-            with crosstab:
-                st.caption("Rows: the label given while recording. Columns: ReMotion's verdict. "
-                           "'ignored' = movements the rep cutter threw away as not a real rep.")
-                st.dataframe(pd.DataFrame(out["crosstab"]).T)
-            with ignored:
-                if out["ignored"]:
-                    lo, hi = out["plausible_range"]
-                    st.caption(f"Best angle outside the plausible {lo:.0f}-{hi:.0f} deg range for this exercise.")
-                    st.dataframe(pd.DataFrame(out["ignored"]), hide_index=True)
-                else:
-                    st.caption("No movements were ignored.")
+        table, crosstab, ignored = st.tabs(["Rep table", "Recorded label vs verdict",
+                                            f"Ignored movements ({len(out['ignored'])})"])
+        with table:
+            st.dataframe(rep_table(out["reps"]), hide_index=True)
+        with crosstab:
+            st.caption("Rows: the label given while recording. Columns: ReMotion's verdict. "
+                       "'ignored' = movements the rep cutter threw away as not a real rep.")
+            st.dataframe(pd.DataFrame(out["crosstab"]).T)
+        with ignored:
+            if out["ignored"]:
+                lo, hi = out["plausible_range"]
+                st.caption(f"Best angle outside the plausible {lo:.0f}-{hi:.0f} deg range for this exercise.")
+                st.dataframe(pd.DataFrame(out["ignored"]), hide_index=True)
+            else:
+                st.caption("No movements were ignored.")
 
 with progress:
     try:
@@ -370,8 +408,9 @@ with progress:
         patients = []
     if not patients:
         st.markdown('<div class="rm-empty"><b>No saved sessions on this server yet.</b><br>'
-                    "Session summaries are written by the game (<code>python -m experiments.play</code>) "
-                    "into the API's <code>data/sessions</code> folder.</div>", unsafe_allow_html=True)
+                    "Sessions arrive from the game (<code>python -m experiments.play --api-url ...</code>) "
+                    "or from <i>Save session to Patient progress</i> in the Check a recording tab.</div>",
+                    unsafe_allow_html=True)
     else:
         who = st.selectbox("Patient", patients)
         sessions = pd.DataFrame(api_get(f"/sessions/{who}"))

@@ -1,0 +1,7 @@
+# What the cloud training job needs (cloud/train_job.py -> model/template_eval.py).
+# numpy and protobuf are pinned because TensorFlow 2.19 needs them.
+numpy>=1.26,<2.2
+protobuf>=4.25.3,<5
+tensorflow-cpu==2.19.0
+mlflow>=2.14
+azure-storage-blob>=12.19

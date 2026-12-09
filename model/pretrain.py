@@ -93,6 +93,10 @@ def main(folder=intellirehab.DEFAULT_FOLDER, epochs=30):
         {"source": "IntelliRehabDS (Miron et al. 2021), CC BY 4.0", "reps": int(len(X)),
          "people": len(set(subject)), "epochs": epochs, "held_out_check": result}, indent=2))
     print(f"Saved {SAVE_PATH}")
+    from model.tracking import track
+    track("intellirehab-pretrain", "pretrain", params={"epochs": epochs, "reps": len(X),
+          "people": len(set(subject))}, metrics={k: v for k, v in result.items() if k != "test_people"},
+          artifacts=[SAVE_PATH.with_suffix(".json")])
     return result
 
 

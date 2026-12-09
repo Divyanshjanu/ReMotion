@@ -20,11 +20,18 @@ Run from the ReMotion folder:
     python -m experiments.play --plan ravi                 # follow data/plans/ravi.json
     python -m experiments.play --patient ravi --exercise arm_raise --start 45 --goal 90
     python -m experiments.play --judge cnn                 # force the 1D-CNN (squat)
+    python -m experiments.play --depth-check               # OAK-D: show distance (1.5-3.0 m is good)
     python -m experiments.play --camera webcam
+    python -m experiments.play --headless --patient ravi --exercise arm_raise   # Pi without a screen
 Press C once while standing straight (lean calibration).
+Headless: no window; every rep and the speed (fps) are printed. Type in the terminal:
+Enter = start (countdown, then the lean is calibrated and reps count), q + Enter = quit
+(the summary is still saved; Ctrl+C works too).
+The camera view with the skeleton is streamed to a browser: http://remotion.local:8080
 Press Q or Esc (or close the window) to quit.
 """
 import argparse
+import os
 import time
 
 import cv2
@@ -39,6 +46,7 @@ from therapy.exercises import EXERCISES
 from therapy.plan import PlanItem, PlanProgress, load_plan
 from vision.body import BodyTracker
 from vision.camera import open_camera
+from vision.distance import distance_hint, user_distance_m
 
 WINDOW_W, WINDOW_H = 1280, 540
 CAM_W = 640
@@ -75,7 +83,8 @@ class Coaches:
 
 
 def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None, plan=None,
-         exercise="squat", judge="auto", strictness=1.0):
+         exercise="squat", judge="auto", strictness=1.0, headless=False, delay=5.0,
+         depth_check=False):
     progress = None
     if plan:
         patient_plan = load_plan(plan)
@@ -97,19 +106,36 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
             return
     coach = coaches.get(item)
     state = GameState(plan=level_plan(item), message=f"Do a {item.info.name.lower()} to start climbing!")
-    logs = {item.exercise: SessionLog(exercise=item.exercise, patient=patient)}
+    logs = {item.exercise: SessionLog(exercise=item.exercise, patient=patient,
+                                      side=item.side if item.side != "both" else getattr(coach, "side", None))}
     goals = {item.exercise: item.goal}
     rest_until = 0.0         # time when the rest between sets ends
 
+    if headless:
+        os.environ["SDL_VIDEODRIVER"] = "dummy"      # pygame without a screen
     pygame.init()
     screen = pygame.display.set_mode((WINDOW_W, WINDOW_H))
     pygame.display.set_caption("ReMotion - Climb")
     fonts = {"small": pygame.font.SysFont(None, 26), "big": pygame.font.SysFont(None, 40)}
     clock = pygame.time.Clock()
+    calibrate_at = None
+    started = not headless               # headless: reps only count after Enter + countdown
+    preview = keys = None
+    if headless:
+        from vision.preview import PreviewServer
+        from vision.terminal_keys import TerminalKeys
+        preview, keys = PreviewServer(), TerminalKeys()
+        print(f"Preview: open http://remotion.local:{preview.port} on the laptop or phone")
+        print(f"Press Enter to start ({delay:.0f} s countdown, stand straight).  q + Enter = quit")
+    speed = {"t0": time.time(), "frames": 0, "judge_ms": []}
+    rep_no = 0
 
-    with open_camera(camera) as cam, BodyTracker() as tracker:
+    # Stereo depth is only switched on for the distance check; otherwise the OAK-D
+    # sends colour frames only (MediaPipe's 3D landmarks are used for all angles).
+    with open_camera(camera, enable_depth=depth_check) as cam, BodyTracker() as tracker:
         running = True
         while running:
+          try:
             calibrate = False
             for event in pygame.event.get():
                 if event.type == pygame.QUIT or (
@@ -117,8 +143,18 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
                     running = False
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_c:
                     calibrate = True
+            if keys:
+                key = keys.get()
+                if key == "q":
+                    running = False
+                elif key == "s" and not started and calibrate_at is None:
+                    calibrate_at = time.time() + delay
+                    print(f"Starting in {delay:.0f} s: go to your place and stand straight.")
+            if calibrate_at and time.time() >= calibrate_at:
+                calibrate, calibrate_at, started = True, None, True
+                print("Go! Reps count now.")
 
-            frame, _ = cam.read()
+            frame, depth = cam.read()
             if frame is None:
                 print("Could not read from camera.")
                 break
@@ -129,14 +165,25 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
 
             if body is not None:
                 tracker.draw(frame, body)
+                t_judge = time.perf_counter()
                 result = coach.update(body, state.plan.target)
+                if result:
+                    speed["judge_ms"].append((time.perf_counter() - t_judge) * 1000)
                 resting = time.time() < rest_until
                 done = progress is not None and progress.finished
-                if result and not resting and not done:
+                if result and not resting and not done and started:
+                    target_now = state.plan.target
                     state.on_rep(result.label, result.best, result.message)
+                    rep_no += 1
+                    if headless:
+                        best = "-" if result.best is None else f"{result.best:.0f} deg"
+                        extra = f"  distance {result.distance:.2f}" if result.distance is not None else ""
+                        print(f"Rep {rep_no}: {result.label:9s} best {best} (target {target_now:.0f})"
+                              f"{extra}  -> {state.message}")
                     logs[item.exercise].add_rep(result.label, result.confidence, result.min_left,
                                                 result.min_right, result.max_trunk, best=result.best,
-                                                distance=result.distance, part=result.part)
+                                                distance=result.distance, part=result.part,
+                                                best_left=result.best_left, best_right=result.best_right)
                     if progress and result.label == "correct":
                         event = progress.on_correct_rep()
                         if event == "set_done":
@@ -147,7 +194,9 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
                             coach = coaches.get(item)
                             state.plan = level_plan(item)
                             logs.setdefault(item.exercise,
-                                            SessionLog(exercise=item.exercise, patient=patient))
+                                            SessionLog(exercise=item.exercise, patient=patient,
+                                                       side=item.side if item.side != "both"
+                                                       else getattr(coach, "side", None)))
                             goals[item.exercise] = item.goal
                             rest_until = time.time() + item.rest_s
                             state.message = f"Next: {item.info.name}. Rest {item.rest_s} s"
@@ -158,6 +207,10 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
                 if coach.angle is not None:
                     cv2.putText(frame, f"{item.info.angle} {coach.angle:.0f} deg  (target {state.plan.target:.0f})",
                                 (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 255, 0), 2)
+                if depth is not None:
+                    hint, ok = distance_hint(user_distance_m(depth, body.image_landmarks))
+                    cv2.putText(frame, hint, (frame.shape[1] - 330, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.8,
+                                (0, 255, 0) if ok else (0, 0, 255), 2)
                 if not tracker.calibrated:
                     cv2.putText(frame, "Stand straight and press C", (20, 80),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
@@ -173,15 +226,37 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
                 cv2.putText(frame, "Step back so your full body is visible",
                             (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
 
+            speed["frames"] += 1
+            if headless:
+                if calibrate_at:
+                    cv2.putText(frame, f"Stand straight: {calibrate_at - time.time():.0f}", (20, 120),
+                                cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 200, 255), 2)
+                elif not started:
+                    cv2.putText(frame, "Press Enter in the terminal to start", (20, 120),
+                                cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 200, 255), 2)
+                cv2.putText(frame, state.message, (20, frame.shape[0] - 70 if progress else frame.shape[0] - 20),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+                preview.update(frame)
+                elapsed = time.time() - speed["t0"]
+                if elapsed >= 10:
+                    print(f"  speed: {speed['frames'] / elapsed:.1f} fps")
+                    speed["t0"], speed["frames"] = time.time(), 0
+                continue
             screen.blit(frame_to_surface(frame, (CAM_W, WINDOW_H)), (0, 0))
             draw_game(screen, state, (CAM_W, 0, WINDOW_W - CAM_W, WINDOW_H), fonts)
             pygame.display.flip()
             clock.tick(30)
+          except KeyboardInterrupt:
+            running = False
 
     pygame.quit()
+    if preview:
+        preview.close()
     print(f"Session: {state.steps} steps, {state.stars} stars, level {state.plan.level}, "
           f"best streak {state.best_streak}")
 
+    if speed["judge_ms"]:
+        print(f"Judging a rep (encoder + checks): {sum(speed['judge_ms']) / len(speed['judge_ms']):.1f} ms on average")
     if progress:
         print(progress.status())
     for name, log in logs.items():
@@ -208,7 +283,13 @@ if __name__ == "__main__":
                         help="auto: physio reference if recorded, else the 1D-CNN (squat)")
     parser.add_argument("--strictness", type=float, default=1.0,
                         help="above 1 = stricter form check, below 1 = more forgiving")
+    parser.add_argument("--headless", action="store_true",
+                        help="no window (Pi without a screen): print reps and speed instead")
+    parser.add_argument("--delay", type=float, default=5.0, help="headless: seconds before calibrating")
+    parser.add_argument("--depth-check", action="store_true",
+                        help="OAK-D: turn on stereo depth to show if you stand 1.5-3.0 m away")
     args = parser.parse_args()
     main(goal=args.goal, start=args.start, camera=args.camera, patient=args.patient,
          firebase_key=args.firebase_key, plan=args.plan, exercise=args.exercise,
-         judge=args.judge, strictness=args.strictness)
+         judge=args.judge, strictness=args.strictness, headless=args.headless, delay=args.delay,
+         depth_check=args.depth_check)

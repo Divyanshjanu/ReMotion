@@ -254,3 +254,11 @@ if __name__ == "__main__":
     Path(args.report).write_text(text)
     print(text)
     print(f"Saved {args.report}")
+    from model.tracking import track
+    metrics = {}
+    for method, r in results.items():
+        m = r["confusion"]
+        metrics[f"{method}.accuracy"] = float(np.trace(m) / m.sum()) if m.sum() else 0.0
+        metrics[f"{method}.macro_f1"] = macro_f1(m)
+    track("leave-one-person-out", "evaluate", params={"data": args.data, "epochs": args.epochs,
+          "methods": " ".join(args.methods), "people": len(groups)}, metrics=metrics, artifacts=[args.report])

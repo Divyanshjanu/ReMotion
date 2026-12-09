@@ -145,3 +145,30 @@ def test_reference_coach_labels(tmp_path, monkeypatch):
     monkeypatch.setattr("model.reference.REF_DIR", tmp_path)
     coach, reason = coach_mod.make_coach(arm, "nobody")
     assert coach is None and "record_reference" in reason
+
+
+def test_noise_and_misread_reps_are_ignored():
+    arm = get_exercise("arm_raise")
+    seg = RepSegmenter(arm)
+    wiggle = [5] * 3 + [33, 35, 34, 36, 33, 35, 34, 33, 35] + [5] * 3      # never reaches 40 deg
+    glitch = [5] * 3 + [165] * 10 + [5] * 3                                 # impossible arm angle
+    out = [seg.update(np.zeros(102), a) for a in wiggle + glitch]
+    assert all(o is None for o in out) and seg.ignored == 2
+    squat = get_exercise("squat")
+    assert squat.plausible(95) and squat.plausible(150) and not squat.plausible(158)
+
+
+def test_reference_consistency():
+    from model.reference import consistent
+    assert consistent([86, 84, 87]) is None
+    assert consistent([165, 55, 86]) in (0, 1)
+    assert consistent([86, 84]) is None
+
+
+def test_terminal_keys():
+    import io
+    import time
+    from vision.terminal_keys import TerminalKeys
+    keys = TerminalKeys(io.StringIO("\nr\nQuit\n"))
+    time.sleep(0.1)
+    assert [keys.get() for _ in range(4)] == ["s", "r", "q", None]

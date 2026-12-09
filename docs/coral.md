@@ -70,5 +70,7 @@ Sanity test result after the fix (Coral vs CPU on the same random inputs):
   `google-coral/edgetpu` GitHub repository; the Pi driver from the community
   `feranick/libedgetpu` releases (`trixie_arm64`).
 - `tflite-runtime` is no longer on PyPI; `ai-edge-litert` replaces it.
-- These numbers use the old 2D recordings. They will be repeated with the new
-  MediaPipe world 3D recordings.
+- The first result table uses the old 2D recordings; the second table repeats it
+  with the MediaPipe world 3D recordings.
+- The live game does not use the Coral (see evaluation.md, section 2): for this
+  model the Pi CPU is faster.

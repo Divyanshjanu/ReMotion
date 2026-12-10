@@ -4,7 +4,9 @@ ReMotion - session summary.
 Collects one entry per rep during a game, then builds a small summary
 for the physiotherapist. Only numbers are stored, never video.
 """
+import os
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from vision.angles import symmetry_index
 
@@ -21,6 +23,13 @@ def exercise_labels(exercise_key):
             "lower_is_better": ex.lower_is_better, "one_side": ex.one_side}
 
 
+def now():
+    """Clock time for session dates. REMOTION_TZ (e.g. America/Toronto) is set in the
+    Docker image, because Azure containers run on UTC. The Pi uses its own clock."""
+    tz = os.getenv("REMOTION_TZ")
+    return datetime.now(ZoneInfo(tz)) if tz else datetime.now()
+
+
 class SessionLog:
     def __init__(self, exercise="squat", patient="demo", lower_is_better=None, side=None):
         self.exercise = exercise
@@ -30,7 +39,7 @@ class SessionLog:
         self.lower_is_better = lower_is_better
         self.side = side if side in ("left", "right") else "both"
         self.patient = patient
-        self.started = datetime.now()
+        self.started = now()
         self.reps = []
 
     def add_rep(self, label, confidence, min_left=None, min_right=None, max_trunk=None,
@@ -92,7 +101,7 @@ class SessionLog:
             "patient": self.patient,
             "exercise": self.exercise,
             "date": self.started.strftime("%Y-%m-%d %H:%M"),
-            "duration_s": round((datetime.now() - self.started).total_seconds()),
+            "duration_s": round((now() - self.started).total_seconds()),
             "reps_total": len(counted),
             "reps_correct": len(good),
             "reps_incorrect": sum(r["label"] == "incorrect" for r in counted),

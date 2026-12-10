@@ -230,6 +230,25 @@ def last_value(group, column):
     return group[column].dropna().iloc[-1]
 
 
+SESSION_COLUMNS = {"date": "Date", "side": "Side", "reps_correct": "Good", "reps_incorrect": "Not far enough",
+                   "reps_form": "Form off", "reps_cheat": "Cheat", "best_depth": "Best angle (deg)",
+                   "avg_symmetry_gap": "L/R gap (%)", "level": "Level"}
+
+
+def session_table(group):
+    """All sessions as text, so missing values show as '–' and angles as 57.3, not None / 57.300000."""
+    df = group[[c for c in SESSION_COLUMNS if c in group]].copy()
+    for col in df:
+        if col in ("best_depth", "avg_symmetry_gap"):
+            df[col] = ["–" if pd.isna(v) else f"{v:.1f}" for v in pd.to_numeric(df[col], errors="coerce")]
+        elif col.startswith("reps_"):
+            df[col] = ["–" if pd.isna(v) else str(int(v)) for v in pd.to_numeric(df[col], errors="coerce")]
+        else:
+            df[col] = ["–" if v is None or (isinstance(v, float) and pd.isna(v)) else str(v).capitalize()
+                       if col == "side" else str(v) for v in df[col]]
+    return df.rename(columns=SESSION_COLUMNS)
+
+
 def progress_charts(group, label):
     """Best angle per session (one colour per side) and reps per session (stacked by verdict)."""
     df = group.copy()
@@ -239,7 +258,8 @@ def progress_charts(group, label):
     sides = sorted(df["Side"].unique())
     best = alt.Chart(df.dropna(subset=["best_depth"])).mark_line(point=alt.OverlayMarkDef(size=110, filled=True, stroke="white", strokeWidth=2), strokeWidth=3, interpolate="monotone").encode(
         x=alt.X("Session:N", sort=order, title=None, axis=alt.Axis(labelAngle=0)),
-        y=alt.Y("best_depth:Q", title=f"{label} (deg)", scale=alt.Scale(zero=False)),
+        y=alt.Y("best_depth:Q", title=f"{label} (deg)", scale=alt.Scale(zero=False),
+                axis=alt.Axis(format=".0f", labelExpr="datum.label + '°'")),
         color=alt.Color("Side:N", scale=alt.Scale(domain=sides, range=[SIDE_COLORS.get(s.lower(), BRAND) for s in sides]),
                         legend=alt.Legend(orient="top", title=None) if len(sides) > 1 else None),
         tooltip=["Session", "Side", alt.Tooltip("best_depth:Q", title=label, format=".1f")]).properties(height=260)
@@ -448,7 +468,5 @@ with progress:
                     a.altair_chart(best_chart, use_container_width=True, theme=None)
                     b.caption("Reps per session")
                     b.altair_chart(reps_chart, use_container_width=True, theme=None)
-                    show = [col for col in ("date", "side", "reps_correct", "reps_incorrect", "reps_form", "reps_cheat",
-                                            "best_depth", "avg_symmetry_gap", "level") if col in group]
                     with st.expander("All sessions"):
-                        st.dataframe(group[show], hide_index=True)
+                        st.dataframe(session_table(group), hide_index=True)

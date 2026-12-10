@@ -6,7 +6,7 @@ import pytest
 @pytest.fixture(autouse=True)
 def no_cloud_env(monkeypatch):
     """Tests use local folders only, even if this shell has Azure / API variables exported."""
-    for name in ("AZURE_STORAGE_CONNECTION_STRING", "REMOTION_STORAGE_CONTAINER", "REMOTION_API_KEY"):
+    for name in ("AZURE_STORAGE_CONNECTION_STRING", "REMOTION_STORAGE_CONTAINER", "REMOTION_API_KEY", "REMOTION_TZ"):
         monkeypatch.delenv(name, raising=False)
 
 

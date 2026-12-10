@@ -3,7 +3,7 @@
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 \
-    REMOTION_DATA=/app/data PORT=8000
+    REMOTION_DATA=/app/data PORT=8000 REMOTION_TZ=America/Toronto
 WORKDIR /app
 
 COPY requirements-serve.txt .

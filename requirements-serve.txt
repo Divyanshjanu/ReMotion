@@ -9,3 +9,4 @@ streamlit>=1.35
 requests>=2.31
 pandas>=2.0
 azure-storage-blob>=12.19   # only imported when AZURE_STORAGE_CONNECTION_STRING is set (cloud/storage.py)
+tzdata>=2024.1               # time zones for REMOTION_TZ (slim image has none)

@@ -241,7 +241,7 @@ def session_table(group):
     for col in df:
         if col in ("best_depth", "avg_symmetry_gap"):
             df[col] = ["–" if pd.isna(v) else f"{v:.1f}" for v in pd.to_numeric(df[col], errors="coerce")]
-        elif col.startswith("reps_"):
+        elif col.startswith("reps_") or col == "level":
             df[col] = ["–" if pd.isna(v) else str(int(v)) for v in pd.to_numeric(df[col], errors="coerce")]
         else:
             df[col] = ["–" if v is None or (isinstance(v, float) and pd.isna(v)) else str(v).capitalize()

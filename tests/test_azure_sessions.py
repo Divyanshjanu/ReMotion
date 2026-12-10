@@ -255,3 +255,15 @@ def test_save_button_sends_the_summary(live_api, tmp_path, monkeypatch):
     assert not at.exception and any("Saved" in m.value for m in at.success)
     saved = list((tmp_path / "sessions").glob("*.json"))
     assert len(saved) == 1 and json.loads(saved[0].read_text())["patient"] == "Mira"
+
+
+def test_upload_waits_for_azure_cold_start(monkeypatch):
+    seen = {}
+
+    def fake_urlopen(request, timeout):
+        seen["timeout"] = timeout
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(upload.urllib.request, "urlopen", fake_urlopen)
+    ok, message = upload.post_session(summary(), "https://api.example")
+    assert seen["timeout"] >= 20 and not ok and "kept the local copy" in message

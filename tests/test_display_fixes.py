@@ -33,9 +33,11 @@ def test_progress_table_has_no_none(live_api, monkeypatch):
     log = SessionLog("squat", "Ana")           # two-sided: no level / gap given -> must show "–"
     log.add_rep("correct", .9, 57.3, 58.0, best=57.3)
     s = log.summary()
-    s.pop("level", None)
+    s["level"] = None
     s["avg_symmetry_gap"] = None
     assert post_session(s, live_api)[0]
+    s2 = dict(s, level=3, date="2026-12-09 21:39")  # one session with a level, one without
+    assert post_session(s2, live_api)[0]
     monkeypatch.setenv("REMOTION_API", live_api)
     app = os.path.join(os.path.dirname(__file__), "..", "app", "streamlit_app.py")
     at = AppTest.from_file(app, default_timeout=30).run()
@@ -44,4 +46,6 @@ def test_progress_table_has_no_none(live_api, monkeypatch):
     assert "Good" in table.columns and "Best angle (deg)" in table.columns
     text = table.astype(str).to_numpy().ravel().tolist()
     assert "None" not in text and "nan" not in text and "57.3" in text
+    assert "3" in text and "3.0" not in text           # level as a whole number
     assert table["Side"].iloc[0] == "Both"
+

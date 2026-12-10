@@ -60,10 +60,14 @@ def upload_firebase(summary, key_file, collection="sessions"):
     return doc[1].id
 
 
-def post_session(summary, api_url, api_key=None, timeout=5.0):
+def post_session(summary, api_url, api_key=None, timeout=20.0):
     """
     Send one summary to {api_url}/sessions. Returns (ok, message); never raises, so a Pi
     without internet keeps working (the session is still saved locally).
+    20 s timeout: Azure Container Apps scale to zero, and the first request after an idle
+    period waits for a cold start (5 s timed out on the Pi; a warm upload takes ~0.5 s).
+    No automatic retry: a timed-out request may still have been saved, and a retry would
+    store the session twice.
     """
     url = api_url.rstrip("/") + "/sessions"
     headers = {"Content-Type": "application/json"}

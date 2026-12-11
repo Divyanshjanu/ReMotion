@@ -49,3 +49,25 @@ def test_last_rep_cut_drops_standing_frames_that_kept_the_last_label(tmp_path, m
     assert (before, after) == (100, 51)                       # up to 4.0 s + 1 s kept
     with open(path, newline="") as f:
         assert list(csv.DictReader(f))[-1]["time_s"] == "5.0"
+
+
+def test_head_cut_drops_practice_moves_before_the_recording_proper(tmp_path):
+    from model.trim_session import cut_head
+    data = rows(["idle"] * 300 + ["correct"] * 20 + ["idle"] * 10, fps=10)   # first label at 30.0 s
+    kept = cut_head(data, seconds_before=5)
+    assert kept[0]["time_s"] == "25.0" and len(kept) == 80
+    assert cut_head(rows(["idle"] * 5), 5) == rows(["idle"] * 5)
+
+
+def test_head_and_tail_cut_together(tmp_path):
+    path = tmp_path / "squat_x.csv"
+    data = rows(["idle"] * 100 + ["cheat"] * 10 + ["idle"] * 100, fps=10)
+    with open(path, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["frame", "time_s", "label"])
+        w.writeheader()
+        w.writerows(data)
+    before, after = trim_file(path, keep_seconds=2.0, backup_dir=tmp_path / "bad", head=3.0)
+    assert (before, after) == (210, 60)                      # 7.0 s (3 s before the label) .. 12.9 s
+    with open(path, newline="") as f:
+        kept = list(csv.DictReader(f))
+    assert kept[0]["time_s"] == "7.0" and kept[-1]["time_s"] == "12.9"

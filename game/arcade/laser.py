@@ -7,7 +7,7 @@ Good rep = clean dodge, not far enough = hit, form off = graze, cheat (leaning) 
 import math
 import random
 
-from game.arcade.art import Painter, glow_spot, to_surface, vertical_gradient
+from game.arcade.art import Painter, cached, glow_spot, to_surface, vertical_gradient
 from game.arcade.base import IMPACT_S, ArcadeGame
 
 FRAMES = 17                       # pre-rendered squat depths 0..1
@@ -129,15 +129,15 @@ class LaserDodge(ArcadeGame):
     start_message = "Squat to duck under the laser!"
 
     def load(self):
-        self.frames, self.joints = [], []
-        for i in range(FRAMES):
-            img, j = paint_ninja(i / (FRAMES - 1))
-            self.frames.append(to_surface(img))
-            self.joints.append(j)
-        bg, self.horizon = paint_background(self.w, self.h, self.ground)
-        self.bg = to_surface(bg)
-        self.turret = to_surface(paint_turret())
-        self.beam = to_surface(paint_beam())
+        steps = [i / (FRAMES - 1) for i in range(FRAMES)]
+        self.frames = [to_surface(cached(f"ninja_{i}", __file__, lambda b=b: paint_ninja(b)[0]))
+                       for i, b in enumerate(steps)]
+        self.joints = [side_joints(b) for b in steps]
+        self.horizon = int(self.h * .63) - 4
+        self.bg = to_surface(cached(f"laser_bg_{self.w}x{self.h}", __file__,
+                                    lambda: paint_background(self.w, self.h, self.ground)[0]))
+        self.turret = to_surface(cached("turret", __file__, paint_turret))
+        self.beam = to_surface(cached("beam", __file__, paint_beam))
         self.px = 150                            # where the ninja's front ankle stands
         self.beam_y = self.ground - 214         # head height when standing
 

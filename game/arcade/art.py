@@ -6,7 +6,10 @@ smooth, plus a soft glow layer), then turned into pygame surfaces. During the ga
 these ready images are blitted, which is cheap: on the Raspberry Pi the camera and the
 pose model already use most of the CPU (about 6-7 frames per second).
 """
+import hashlib
 import math
+import os
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -109,6 +112,45 @@ class Painter:
         glow = self.glow.filter(ImageFilter.GaussianBlur(5 * SS))
         out = Image.alpha_composite(glow, self.img)
         return out.resize((self.w, self.h), Image.LANCZOS)
+
+
+def cache_dir():
+    """Where drawn sprites are kept between runs (REMOTION_SPRITE_CACHE=0 turns it off)."""
+    if os.environ.get("REMOTION_SPRITE_CACHE", "1") == "0":
+        return None
+    return Path(os.environ.get("REMOTION_CACHE", Path.home() / ".cache" / "remotion")) / "arcade"
+
+
+def _code_hash(*files):
+    h = hashlib.md5()
+    for f in (__file__,) + files:
+        h.update(Path(f).read_bytes())
+    return h.hexdigest()[:10]
+
+
+def cached(name, source_file, make):
+    """
+    make() draws a Pillow image. The first run saves it as PNG; later runs load the PNG
+    (drawing all frames takes seconds on the Pi, loading them a fraction of that).
+    The file name holds a hash of the drawing code, so changed code draws fresh images.
+    """
+    folder = cache_dir()
+    if folder is None:
+        return make()
+    path = folder / f"{name}_{_code_hash(source_file)}.png"
+    if path.exists():
+        try:
+            with Image.open(path) as img:
+                return img.convert("RGBA")
+        except OSError:
+            pass                                   # broken file: draw it again
+    img = make()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        img.save(path)
+    except OSError:
+        pass                                       # read-only disk: just keep it in memory
+    return img
 
 
 def to_surface(img):

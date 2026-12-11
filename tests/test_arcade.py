@@ -17,6 +17,14 @@ from therapy.exercises import EXERCISES                 # noqa: E402
 SQUAT, ARM = EXERCISES["squat"], EXERCISES["arm_raise"]
 
 
+@pytest.fixture(autouse=True)
+def sprite_cache(tmp_path, monkeypatch):
+    """Each test gets its own sprite cache folder (nothing written to the home folder)."""
+    monkeypatch.setenv("REMOTION_CACHE", str(tmp_path / "cache"))
+    monkeypatch.delenv("REMOTION_SPRITE_CACHE", raising=False)
+    return tmp_path / "cache" / "arcade"
+
+
 def state_for(info):
     return GameState(plan=LevelPlan(start_angle=info.default_start, goal_angle=info.default_goal,
                                     lower_is_better=info.lower_is_better))
@@ -84,7 +92,9 @@ def test_ignores_unknown_labels():
 
 def test_make_game_per_exercise():
     from game.arcade.laser import LaserDodge
+    from game.arcade.mage import LightningMage
     assert isinstance(make_game(SQUAT), LaserDodge)
+    assert isinstance(make_game(ARM), LightningMage)
     assert make_game(EXERCISES["sit_to_stand"]) is None             # no game yet: Climb is used
 
 
@@ -96,12 +106,13 @@ def screen():
     pygame.quit()
 
 
+@pytest.mark.parametrize("info,good,short", [(SQUAT, 85, 140), (ARM, 95, 40)], ids=["laser", "mage"])
 @pytest.mark.parametrize("label", ["correct", "incorrect", "form", "cheat"])
-def test_laser_dodge_draws_every_verdict(screen, label):
-    g = make_game(SQUAT)
-    st = state_for(SQUAT)
-    g.draw(screen, (0, 0, 640, 540), st, 150, now=0)
-    g.on_rep(label, 85 if label == "correct" else 140, st.plan.target, now=0.1)
+def test_every_game_draws_every_verdict(screen, label, info, good, short):
+    g = make_game(info)
+    st = state_for(info)
+    g.draw(screen, (0, 0, 640, 540), st, short, now=0)
+    g.on_rep(label, good if label == "correct" else short, st.plan.target, now=0.1)
     for t in np.arange(0.1, 0.1 + REPLAY_S, 0.1):
         g.draw(screen, (0, 0, 640, 540), st, 170, now=float(t))
     assert g.outcome is None or g.outcome.impact_done
@@ -122,3 +133,35 @@ def test_headless_preview_shows_camera_and_game_side_by_side(screen):
     out = with_game(frame, g, state_for(SQUAT), 160, now=1.0)
     assert out.shape[0] == WINDOW_H and out.shape[1] == int(640 * WINDOW_H / 480) + WINDOW_W - CAM_W
     assert out[:, -10:].any()
+
+
+def test_mage_arm_follows_the_shoulder_angle(screen):
+    g = make_game(ARM)
+    st = state_for(ARM)
+    g.draw(screen, (0, 0, 640, 540), st, 15, now=0)
+    low = g.joint(g.arm_angle(g.pose(15, st.plan.target)), "hand")
+    high = g.joint(g.arm_angle(g.pose(st.plan.target, st.plan.target)), "hand")
+    assert high[1] < low[1] - 15 and high[0] > low[0]            # raised arm (level 1: 15 -> 45 deg): higher, further out
+
+
+def test_sprites_are_cached_between_runs(sprite_cache):
+    from game.arcade import art
+    calls = []
+
+    def make():
+        calls.append(1)
+        from PIL import Image
+        return Image.new("RGBA", (4, 4), (255, 0, 0, 255))
+
+    a = art.cached("probe", __file__, make)
+    b = art.cached("probe", __file__, make)
+    assert calls == [1] and a.size == b.size == (4, 4)
+    assert len(list(sprite_cache.glob("probe_*.png"))) == 1
+
+
+def test_cache_can_be_switched_off(sprite_cache, monkeypatch):
+    from game.arcade import art
+    monkeypatch.setenv("REMOTION_SPRITE_CACHE", "0")
+    from PIL import Image
+    art.cached("off", __file__, lambda: Image.new("RGBA", (2, 2)))
+    assert not sprite_cache.exists() or not list(sprite_cache.glob("off_*.png"))

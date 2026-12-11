@@ -7,7 +7,8 @@ no arcade game yet (the game loop then shows the classic Climb game).
 
 def _games():
     from game.arcade.laser import LaserDodge
-    return {"squat": LaserDodge}
+    from game.arcade.mage import LightningMage
+    return {"squat": LaserDodge, "arm_raise": LightningMage}
 
 
 def make_game(info, size=(640, 540)):

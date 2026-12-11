@@ -1,39 +1,34 @@
 # Reference-rep judging (physio shows 3 correct reps, ReMotion compares)
 
-IntelliRehabDS: 2577 reps, 30 people. First 3 correct reps of each person and exercise = reference.
+(IntelliRehabDS part skipped: --skip-public; saved encoder and threshold used.)
 
-## Seen exercises, unseen people
-
-| Method | AUC | 95% interval | Balanced accuracy | Test reps (bad) |
-| --- | --- | --- | --- | --- |
-| euclid | 0.76 | 0.67-0.84 | 0.75 | 572 (283) |
-| dtw | 0.76 | 0.66-0.83 | 0.75 | 572 (283) |
-| ce | 0.83 | 0.73-0.89 | 0.77 | 572 (283) |
-| supcon | 0.84 | 0.76-0.89 | 0.80 | 572 (283) |
-
-## Unseen exercises (exercise left out of training)
-
-| Method | AUC | 95% interval | Balanced accuracy | Test reps (bad) |
-| --- | --- | --- | --- | --- |
-| euclid | 0.67 | 0.39-0.79 | 0.65 | 100 (23) |
-| dtw | 0.67 | 0.39-0.80 | 0.64 | 100 (23) |
-| ce | 0.76 | 0.50-0.85 | 0.62 | 100 (23) |
-| supcon | 0.78 | 0.56-0.87 | 0.66 | 100 (23) |
-
-## Our squats (exercise, people and camera all new to the encoder)
+## Our recordings: Arm raise to the side (people and camera new to the encoder)
 
 Bad = incorrect or cheat. Threshold for supcon fitted on IntelliRehabDS only.
 
 | Method | AUC | 95% interval | Balanced accuracy | Test reps (bad) |
 | --- | --- | --- | --- | --- |
-| euclid | 0.81 | 0.81-0.95 | - | 75 (49) |
-| dtw | 0.83 | 0.83-0.98 | - | 75 (49) |
-| supcon | 0.86 | 0.84-1.00 | 0.74 | 75 (49) |
+| euclid | 0.98 | 0.92-1.00 | - | 73 (41) |
+| dtw | 0.95 | 0.87-1.00 | - | 73 (41) |
+| supcon | 0.92 | 0.86-0.98 | 0.51 | 73 (41) |
 
-Reps per person: aradhya {'correct': 21, 'incorrect': 16, 'cheat': 17}, mirza {'correct': 11, 'incorrect': 9, 'cheat': 7}
+Reps per person: aradhya {'correct': 11, 'incorrect': 5, 'cheat': 5}, aseem {'correct': 11, 'incorrect': 5, 'cheat': 6}, divyansh {'correct': 11, 'incorrect': 5, 'cheat': 5}, mirza {'correct': 11, 'incorrect': 5, 'cheat': 5}
+
+## Our recordings: Squat (people and camera new to the encoder)
+
+Bad = incorrect or cheat. Threshold for supcon fitted on IntelliRehabDS only.
+
+| Method | AUC | 95% interval | Balanced accuracy | Test reps (bad) |
+| --- | --- | --- | --- | --- |
+| euclid | 0.76 | 0.71-0.92 | - | 106 (68) |
+| dtw | 0.78 | 0.72-0.97 | - | 106 (68) |
+| supcon | 0.78 | 0.70-0.95 | 0.68 | 106 (68) |
+
+Reps per person: aradhya {'correct': 21, 'incorrect': 16, 'cheat': 16}, aseem {'correct': 11, 'incorrect': 6, 'cheat': 5}, divyansh {'correct': 8, 'incorrect': 5, 'cheat': 5}, mirza {'correct': 10, 'incorrect': 8, 'cheat': 7}
 
 ## Limits
 
 - AUC is threshold-free; balanced accuracy depends on one global distance threshold.
 - The reference is the person's own first correct reps (done with the physio), so ReMotion checks consistency with that, not an absolute standard.
 - IntelliRehabDS uses Kinect; our recordings use MediaPipe on the OAK-D.
+- With few people the 95% intervals are wide; treat them as rough.

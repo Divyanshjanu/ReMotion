@@ -39,6 +39,7 @@ import pygame
 
 from cloud.session import SessionLog
 from cloud.upload import save_session
+from game.arcade import make_game
 from game.game import GameState, draw_game
 from game.levels import LevelPlan
 from model.coach import make_coach
@@ -56,6 +57,22 @@ def frame_to_surface(frame, size):
     """OpenCV BGR image -> pygame surface of the given size."""
     rgb = cv2.cvtColor(cv2.resize(frame, size), cv2.COLOR_BGR2RGB)
     return pygame.image.frombuffer(rgb.tobytes(), size, "RGB")
+
+
+_game_surface = None
+
+
+def with_game(frame, arcade, state, angle, now=None):
+    """Headless (Pi): camera image and the game side by side, so the browser preview shows the game."""
+    global _game_surface
+    import numpy as np
+    gw, gh = WINDOW_W - CAM_W, WINDOW_H
+    if _game_surface is None:
+        _game_surface = pygame.Surface((gw, gh))
+    arcade.draw(_game_surface, (0, 0, gw, gh), state, angle, time.time() if now is None else now)
+    game = cv2.cvtColor(pygame.surfarray.array3d(_game_surface).swapaxes(0, 1), cv2.COLOR_RGB2BGR)
+    cam = cv2.resize(frame, (int(frame.shape[1] * gh / frame.shape[0]), gh))
+    return np.hstack([cam, game])
 
 
 def level_plan(item):
@@ -126,7 +143,9 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
         if coaches.get(item) is None:
             return
     coach = coaches.get(item)
-    state = GameState(plan=level_plan(item), message=f"Do a {item.info.name.lower()} to start climbing!")
+    arcade = make_game(item.info, (WINDOW_W - CAM_W, WINDOW_H))     # action game, or None -> Climb
+    state = GameState(plan=level_plan(item), message=arcade.start_message if arcade
+                      else f"Do a {item.info.name.lower()} to start climbing!")
     logs = {session_key(item, coach): new_log(item, coach, patient)}
     goals = {session_key(item, coach): item.goal}
     rest_until = 0.0         # time when the rest between sets ends
@@ -199,6 +218,8 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
                 if result:
                     target_now = state.plan.target
                     state.on_rep(result.label, result.best, result.message)
+                    if arcade:
+                        arcade.on_rep(result.label, result.best, target_now, time.time())
                     rep_no += 1
                     if headless:
                         best = "-" if result.best is None else f"{result.best:.0f} deg"
@@ -218,6 +239,7 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
                             item = progress.item
                             coach = coaches.get(item)
                             state.plan = level_plan(item)
+                            arcade = make_game(item.info, (WINDOW_W - CAM_W, WINDOW_H))
                             coach.reset()
                             logs.setdefault(session_key(item, coach), new_log(item, coach, patient))
                             goals[session_key(item, coach)] = item.goal
@@ -259,14 +281,17 @@ def main(goal=None, start=None, camera="oak", patient="demo", firebase_key=None,
                                 cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 200, 255), 2)
                 cv2.putText(frame, state.message, (20, frame.shape[0] - 70 if progress else frame.shape[0] - 20),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
-                preview.update(frame)
+                preview.update(with_game(frame, arcade, state, coach.angle) if arcade else frame)
                 elapsed = time.time() - speed["t0"]
                 if elapsed >= 10:
                     print(f"  speed: {speed['frames'] / elapsed:.1f} fps")
                     speed["t0"], speed["frames"] = time.time(), 0
                 continue
             screen.blit(frame_to_surface(frame, (CAM_W, WINDOW_H)), (0, 0))
-            draw_game(screen, state, (CAM_W, 0, WINDOW_W - CAM_W, WINDOW_H), fonts)
+            if arcade:
+                arcade.draw(screen, (CAM_W, 0, WINDOW_W - CAM_W, WINDOW_H), state, coach.angle, time.time())
+            else:
+                draw_game(screen, state, (CAM_W, 0, WINDOW_W - CAM_W, WINDOW_H), fonts)
             pygame.display.flip()
             clock.tick(30)
           except KeyboardInterrupt:

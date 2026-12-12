@@ -113,7 +113,6 @@ def analyze_session(csv_bytes, exercise_key, patient=None, target=None, encoder=
     side ('left' / 'right'): measure a one-sided exercise on that side only.
     With a patient name the result also holds 'summary', ready for POST /sessions.
     """
-    from model.session_reps import session_reps
     exercise = check_exercise(exercise_key)
     if not csv_bytes:
         raise InputError("the file is empty")
@@ -121,12 +120,29 @@ def analyze_session(csv_bytes, exercise_key, patient=None, target=None, encoder=
         f.write(csv_bytes)
         path = Path(f.name)
     try:
-        try:
-            reps, ignored = session_reps(path, exercise.key, side=side, with_ignored=True)
-        except (KeyError, ValueError, IndexError) as err:
-            raise InputError(f"not a ReMotion recording ({type(err).__name__}: {err})")
+        return _analyze_file(path, exercise, patient, target, encoder, references_dir, side)
     finally:
         path.unlink(missing_ok=True)
+
+
+def insights_for(path, exercise_key, reps, rows, side, threshold):
+    """Clinical Insights for the response; a failure there never breaks /analyze."""
+    import json
+    try:
+        from therapy.clinical_insights import clinical_insights
+        out = clinical_insights(path, exercise_key, reps, rows, side, threshold)
+        json.dumps(out, allow_nan=False)           # must be valid JSON, or the whole response would fail
+        return out
+    except Exception as err:                       # additive extra: report, do not fail the request
+        return {"version": 1, "status": "error", "message": f"{type(err).__name__}: {err}"}
+
+
+def _analyze_file(path, exercise, patient, target, encoder, references_dir, side):
+    from model.session_reps import session_reps
+    try:
+        reps, ignored = session_reps(path, exercise.key, side=side, with_ignored=True)
+    except (KeyError, ValueError, IndexError) as err:
+        raise InputError(f"not a ReMotion recording ({type(err).__name__}: {err})")
     if not reps:
         raise InputError("no reps found in this recording for this exercise")
 
@@ -164,4 +180,5 @@ def analyze_session(csv_bytes, exercise_key, patient=None, target=None, encoder=
             "threshold": round(judge.threshold, 4), "crosstab": crosstab,
             "ignored": [{"recorded_label": i.label, "best_angle": None if i.best is None else round(i.best, 1),
                          "start_frame": i.start, "end_frame": i.end} for i in ignored],
-            "plausible_range": sorted([exercise.min_peak, exercise.max_peak])}
+            "plausible_range": sorted([exercise.min_peak, exercise.max_peak]),
+            "clinical_insights": insights_for(path, exercise.key, reps, rows, side, judge.threshold)}

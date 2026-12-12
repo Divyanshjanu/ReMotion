@@ -6,7 +6,8 @@ REST API (service/api.py), so it can run anywhere: laptop, Docker, cloud.
 API address: REMOTION_API (default http://localhost:8000).
 
 Tabs:
-    Check a recording   upload a session CSV, every rep judged like the live game
+    Check a recording   upload a session CSV, every rep judged like the live game, plus
+                        Clinical insights (fatigue drift, left/right favoring, painful arc)
     Patient progress    saved session summaries per exercise: best angle, left/right gap, reps
 """
 import html
@@ -123,6 +124,106 @@ def chart_style(chart):
         gridColor="#eef0f5", domain=False, tickColor="#eef0f5", labelColor="#64748b", titleColor="#64748b",
         labelFontSize=11.5, titleFontSize=12, titleFontWeight=500).configure_legend(
         labelColor="#475569", labelFontSize=12, symbolSize=90)
+
+
+FLAG_STYLE = {   # flag -> (colour, short word on the card)
+    "stable": ("#16a34a", "Stable"), "symmetric": ("#16a34a", "Symmetric"), "none": ("#16a34a", "Smooth"),
+    "mild": ("#f59e0b", "Mild drift"), "significant": ("#dc2626", "Significant drift"),
+    "favoring": ("#dc2626", "Favoring"), "painful_arc": ("#dc2626", "Painful arc?"),
+    "not_applicable": ("#94a3b8", "N/A"), "insufficient_reps": ("#94a3b8", "Too few reps"),
+    "insufficient_data": ("#94a3b8", "Not enough data"), "error": ("#94a3b8", "Unavailable"),
+}
+
+
+def insight_cards(ins):
+    """Three cards: fatigue, asymmetry, painful arc, each coloured by its flag."""
+    cells = []
+    for key, title in (("fatigue", "Fatigue drift"), ("asymmetry", "Left / right"), ("painful_arc", "Painful arc")):
+        part = ins.get(key) or {}
+        color, word = FLAG_STYLE.get(part.get("flag"), ("#94a3b8", "–"))
+        cells.append(f'<div style="flex:1;min-width:180px;background:white;border-radius:16px;padding:14px 16px;'
+                     f'border-left:6px solid {color};box-shadow:0 1px 2px rgba(15,23,42,.05)">'
+                     f'<div style="font-size:12.5px;color:#64748b">{title}</div>'
+                     f'<div style="font-size:20px;font-weight:700;color:{color}">{html.escape(word)}</div>'
+                     f'<div style="font-size:12.5px;color:#334155;margin-top:4px">{html.escape(part.get("summary", ""))}</div></div>')
+    return f'<div style="display:flex;gap:12px;flex-wrap:wrap;margin:4px 0 8px">{"".join(cells)}</div>'
+
+
+def fatigue_chart(fatigue):
+    """Range lost per rep vs the first reps (positive = less range), with the mild / significant lines."""
+    df = pd.DataFrame(fatigue.get("series") or [])
+    if df.empty or df["rom_loss_deg"].isna().all():
+        return None
+    line = alt.Chart(df).mark_line(point=True, color=BRAND, strokeWidth=3).encode(
+        x=alt.X("rep:Q", title="Rep", axis=alt.Axis(tickMinStep=1)),
+        y=alt.Y("rom_loss_deg:Q", title="Range lost vs first reps (deg)"),
+        tooltip=["rep", alt.Tooltip("best_angle:Q", format=".1f"), alt.Tooltip("rom_loss_deg:Q", format=".1f"),
+                 alt.Tooltip("distance:Q", format=".3f")])
+    lines = pd.DataFrame({"y": [8, 15], "what": ["mild", "significant"]})
+    rules = alt.Chart(lines).mark_rule(strokeDash=[6, 4]).encode(
+        y="y:Q", color=alt.Color("what:N", scale=alt.Scale(domain=["mild", "significant"], range=["#f59e0b", "#dc2626"]),
+                                 legend=alt.Legend(orient="top", title=None)))
+    return chart_style((line + rules).properties(height=240))
+
+
+def asymmetry_chart(asym):
+    """L/R gap (symmetry index at the peak) per rep, coloured by the side that moved less."""
+    df = pd.DataFrame(asym.get("series") or [])
+    if df.empty:
+        return None
+    df["Side moving less"] = df["less_range_side"].fillna("equal").str.capitalize()
+    bars = alt.Chart(df).mark_bar(cornerRadius=4).encode(
+        x=alt.X("rep:O", title="Rep"), y=alt.Y("si_peak_pct:Q", title="L/R gap at peak (%)"),
+        color=alt.Color("Side moving less:N", scale=alt.Scale(domain=["Left", "Right", "Equal"],
+                                                              range=[SIDE_COLORS["left"], SIDE_COLORS["right"], "#94a3b8"]),
+                        legend=alt.Legend(orient="top", title=None)),
+        tooltip=["rep", "best_left", "best_right", "si_peak_pct", "si_mean_pct", "Side moving less"])
+    rule = alt.Chart(pd.DataFrame({"t": [asym.get("threshold_pct", 15)]})).mark_rule(
+        color="#dc2626", strokeDash=[6, 4]).encode(y="t:Q")
+    return chart_style((bars + rule).properties(height=240))
+
+
+def arc_chart(arc):
+    """Speed in each angle band relative to the rep's typical speed (1 = normal); flagged bands in red."""
+    df = pd.DataFrame(arc.get("profile") or [])
+    if df.empty:
+        return None
+    df["Band"] = df["band"]
+    df["State"] = df["flagged"].map({True: "Hesitation", False: "Normal"})
+    bars = alt.Chart(df).mark_bar(cornerRadius=4).encode(
+        x=alt.X("Band:N", sort=alt.SortField("band_start"), title="Angle band", axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("median_speed_ratio:Q", title="Speed vs typical (1 = normal)"),
+        color=alt.Color("State:N", scale=alt.Scale(domain=["Normal", "Hesitation"], range=[BRAND, "#dc2626"]),
+                        legend=alt.Legend(orient="top", title=None)),
+        tooltip=["Band", "reps", "median_speed_ratio", "hesitant_fraction"])
+    rule = alt.Chart(pd.DataFrame({"t": [0.5]})).mark_rule(color="#f59e0b", strokeDash=[6, 4]).encode(y="t:Q")
+    return chart_style((bars + rule).properties(height=240))
+
+
+def show_insights(ins):
+    """The Clinical Insights section under an analysis (needs the API's clinical_insights field)."""
+    with card():
+        st.subheader("Clinical insights")
+        if ins.get("status") == "error":
+            st.caption(f"Could not compute insights for this file: {ins.get('message')}")
+            return
+        st.caption(f"{ins.get('disclaimer', '')} Based on {ins.get('basis', 'all reps')} "
+                   f"({len(ins.get('reps_used', []))} reps).")
+        st.markdown(insight_cards(ins), unsafe_allow_html=True)
+        fat, asym, arc = st.columns(3)
+        for col, title, chart, note in (
+                (fat, "Fatigue drift", fatigue_chart(ins.get("fatigue", {})),
+                 "Dashed lines: 8 deg (mild) and 15 deg (significant) less range than the first reps."),
+                (asym, "Left / right per rep", asymmetry_chart(ins.get("asymmetry", {})),
+                 "Dashed line: 15% gap, about double a healthy squat in our tests."),
+                (arc, "Speed through the movement", arc_chart(ins.get("painful_arc", {})),
+                 "Under the dashed line: the movement slowed to less than half its usual speed.")):
+            col.markdown(f"**{title}**")
+            if chart is None:
+                col.caption("Nothing to plot for this recording.")
+            else:
+                col.altair_chart(chart, use_container_width=True, theme=None)
+                col.caption(note)
 
 
 def api_get(path):
@@ -403,6 +504,9 @@ with check:
                 st.subheader("Distance to the nearest reference rep")
                 st.caption("Above the dashed line = the rep's form is off. Hover a dot for the coach message.")
                 st.altair_chart(chart, use_container_width=True, theme=None)
+
+        if out.get("clinical_insights"):
+            show_insights(out["clinical_insights"])
 
         table, crosstab, ignored = st.tabs(["Rep table", "Recorded label vs verdict",
                                             f"Ignored movements ({len(out['ignored'])})"])

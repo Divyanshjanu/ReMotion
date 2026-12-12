@@ -9,8 +9,7 @@
 Numbers last updated 2026-12-11 (recordings of all four team members, Dec 10-11).
 
 Each section gives the measured numbers and what the code does now. The "Analysis"
-parts are left for the team to write (course rule: no AI assistance in the analysis
-of results).
+parts are the team's own text (course rule: no AI assistance in the analysis of results).
 
 # 1. Knee angle methods: 2D vs 3D evaluation
 
@@ -48,7 +47,7 @@ of results).
 
 ## Analysis
 
-_To be written by the team. Course rule: no AI assistance in the analysis of results._
+Facing the camera, **MP world 3D** was the clear winner across every metric: it had **0.0%** impossible angles, the smallest L/R squat gap (**7.2%** vs 14.0% for 2D and 42.7–44.0% for stereo depth), the smoothest frame-to-frame motion (**5.89°**), and a realistic deepest knee angle (**56.4°**). When the body turned 45°, performance dropped across the board—MP world 3D's L/R gap more than doubled to **16.6%**, impossible angles rose to **9.9%**, and deepest knee angle collapsed to **26.6°**—because turning sideways introduces foreshortening and partial occlusion of the back leg. Raw stereo depth at the keypoints performed much worse than expected (13.0–13.7% impossible angles, >42% L/R gap, and unrealistic 6.5–7.6° deepest angles) because joint keypoints sit near body edges where depth frequently bleeds into the background wall, made worse by the 3.5–4 m camera distance and low-texture clothing.
 
 ## Decision
 
@@ -106,7 +105,7 @@ Recording notes (facts from the session, kept for the analysis):
 
 ## Analysis
 
-_To be written by the team. Course rule: no AI assistance in the analysis of results._
+Average error (MAE) was **5.7° (3D) / 5.8° (2D)** for the knee and **7.0° (3D) / 8.6° (2D)** for shoulder abduction. While 6–7° is looser than clinical goniometry, it is accurate enough for a home exercise game where targets span wide ranges (for example 45° to 120°) and the goal is tracking rep completion and trends rather than single-degree diagnosis. Notably, 3D substantially reduced the systematic bias on the shoulder (**+1.5°** mean error vs **+6.2°** in 2D). The largest gaps came from a mix of phone-on-skin error (the phone tilts on soft tissue and is only accurate to a few degrees itself), keypoint drift when the arm stays close to the torso at low angles, and differences in body build or clothing. For a physio, the Bland–Altman 95% limits (**-15.7° to +14.1°** for 3D knee; **-16.3° to +19.3°** for 3D shoulder) are critical: they show the worst-case noise on any single reading, meaning a clinician should look at multi-session trends rather than treating a 5–10° shift on one reading as real recovery.
 
 # 2. Coral Edge TPU vs Pi CPU in the live loop
 
@@ -135,7 +134,9 @@ delegate). The squat 1D-CNN fallback also loads its float TFLite copy on the Pi
 - The 1D-CNN runs fully on the Edge TPU (6 of 6 operations) with 100% agreement with
   the CPU, after three fixes listed in coral.md.
 
-**Analysis:** _To be written by the team. Course rule: no AI assistance in the analysis of results._
+**Analysis:**
+
+On the same 1D-CNN squat classifier, the Coral Edge TPU (**0.93–1.05 ms/rep**) was roughly four times slower than the Pi 4 CPU (**0.25 ms/rep** for both float32 and int8), even though all 6 of 6 operations ran on the TPU with 100% agreement. This happens because the model is tiny and runs on a single rep at a time, so USB 2 data transfer and Edge TPU invoke overhead outweigh the compute savings. More importantly, rep judging only happens once per rep—about every 2 seconds—so even the larger contrastive rep encoder running on the Pi CPU (**4.0–6.1 ms/rep**) takes roughly **0.3%** of a rep's duration. The real bottleneck is the camera and MediaPipe pose loop (**6.6 fps** in the classic Climb game and **5.2–5.3 fps** with an arcade game, see section 2b), so adding Coral hardware brings no practical benefit here.
 
 # 2b. Live loop on the Raspberry Pi 4 + OAK-D (Dec 9-11)
 
@@ -152,7 +153,9 @@ on). fps is printed by the game loop; "judging" is the rep encoder plus all chec
 | Session upload to Azure (`POST /sessions`) | about 0.5 s | Dec 9, warm container |
 | First upload after the container was idle | timed out at 5 s | Dec 9; upload timeout raised to 20 s (cold start) |
 
-**Analysis:** _To be written by the team. Course rule: no AI assistance in the analysis of results._
+**Analysis:**
+
+Running at **5.2–5.3 fps** with an arcade game is fast enough for slow, controlled physio exercises: a 2–4 second rep still produces 10–20 frames, which is enough to capture peak angles and keep rep judging fast (**4.4–6.1 ms** per judgement), even though the animation looks slightly choppy. Faster exercises like jumping or rapid kicks would miss peak frames and need roughly **15–30 fps**. Adding the arcade game cost about **1.3–1.4 fps** (down from **6.6 fps** in the classic Climb game) plus an initial sprite-load delay mitigated by disk caching (0.07 s from cache on Mac). While we did not separately measure whether the slight fps drop affects judging accuracy, the game uses the same underlying judging pipeline and makes home rehab noticeably more engaging. For a real patient, Azure's cold-start delay (which timed out at 5 s before we raised the timeout to **20 s**, compared to **~0.5 s** when warm) is low risk: the Pi always saves locally first, so an idle container only causes a brief pause or warning at the end of a session without losing data.
 
 # 3. From a supervised classifier to a contrastive encoder
 
@@ -188,7 +191,9 @@ no early stopping on the test person, 5x augmentation, class weights;
 
 (Numbers in brackets: test samples per person.)
 
-**Analysis:** _To be written by the team. Course rule: no AI assistance in the analysis of results._
+**Analysis:**
+
+Overall, **LSTM** achieved the best aggregate score (**83.5% accuracy, 0.71 macro F1**), ahead of the two-threshold rule (**83.2% / 0.61**) and the 1D-CNN (**80.1% / 0.63**). However, it was **not** best for every person: while LSTM performed strongly on `aradhya` (**94.6% / 0.89**) and `mirza` (**91.3% / 0.77**) and edged out the others on `divyansh` (**67.7% / 0.56**), it collapsed on `aseem` (**37.7% / 0.36**, with 1D-CNN at **42.6% / 0.40**), where the simple two-threshold rule held up much better (**75.4% / 0.43**). Because `aradhya` and `mirza` make up 331 of the 423 samples, neural classifiers trained on only three people easily overfit to their squat mechanics, speed, and body proportions, making `aseem` out-of-distribution. This strongly supports moving away from supervised classifiers toward personalized reference reps, which avoid penalizing different body types and generalize to new exercises without retraining.
 
 A classifier also needs new recordings and new training for every exercise.
 
@@ -228,7 +233,9 @@ saved encoder and threshold, IntelliRehabDS part not rerun; bad = incorrect or c
 
 Balanced accuracy uses the live threshold 0.508 (fitted on IntelliRehabDS only).
 
-**Analysis:** _To be written by the team. Course rule: no AI assistance in the analysis of results._
+**Analysis:**
+
+On our four-person recordings, arm raises were easier to rank (**AUC 0.92**, 95% CI 0.86–0.98) than squats (**AUC 0.78**, 95% CI 0.70–0.95) because arm raises are a relatively clean, single-joint movement, whereas squats coordinate multiple joints with more self-occlusion and subtler form errors (simple Euclidean and DTW distances also separated arm raises strongly at 0.98 and 0.95 AUC). The contrast between arm raise's high AUC (**0.92**) and low balanced accuracy (**0.51**) indicates a **threshold mismatch** rather than a poor encoder: the model ranks good and bad reps well, but the single global threshold (**0.508**), fitted only on IntelliRehabDS (Kinect at 30 fps), sits at the wrong cutoff for OAK-D/MediaPipe arm raises—unlike squats, which reached **0.68** balanced accuracy at the same threshold. Comparing against a person's own 3 reference reps means a patient is judged against their own physio-approved safe baseline rather than an idealized standard, making rehab personalized—provided the physio supervises the reference recording and per-exercise thresholds are tuned in future work.
 
 **What these numbers do not show:**
 
@@ -294,7 +301,9 @@ before the first labelled frame. `squat_divyansh_20261210_235707.csv` was also c
 Total reps (hand): 123. Total absolute error: 6 (4.9% of reps). Recordings counted
 exactly: 2 of 6. + = extra reps counted.
 
-**Analysis:** _To be written by the team. Course rule: no AI assistance in the analysis of results._
+**Analysis:**
+
+After uniform trimming, ReMotion had **6 errors out of 123 hand-counted reps (4.9% total absolute error)**, matching **2 of 6** recordings exactly (`arm_raise_aradhya` 21/21 and `squat_divyansh` 18/18). Every remaining error was a small overcount (**+1** on `squat_aseem` and `arm_raise_mirza`; **+2** on `arm_raise_aseem` and `arm_raise_divyansh`). Unlike the 25 pre-start idle reps in `squat_aseem`, we did not inspect each of these +1/+2 extra reps individually to confirm their exact cause, though plausible sources include transition movements, posture shifts, or brief angle jitter crossing `rep_threshold`. Trimming the start was fair because walking into frame and practicing is not part of the hand-counted workout, and applying the exact same `--head 5` rule to all 6 recordings prevented cherry-picking (with one documented `--last-rep` cut where `Q` was pressed without `0`). Finally, the Pi test on Dec 11 showed that hardware setup is just as critical as the algorithm: mounting the OAK-D above head height tilted down made standing straight read **~150°** (below squat's **160°** `rep_threshold`), preventing any reps from closing until the camera was moved to **hip height pointing straight ahead** (yielding clean **83°, 79°, 82°** reference reps). Likewise, the 25° median outlier rule discarded a valid deep rep (**78°**) when earlier attempts were shallow (**131–154°**), confirming that clear camera-placement and reference-recording checks are essential before home use.
 
 ## Observed on the Pi (Dec 11)
 

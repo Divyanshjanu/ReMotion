@@ -137,6 +137,18 @@ def insights_for(path, exercise_key, reps, rows, side, threshold):
         return {"version": 1, "status": "error", "message": f"{type(err).__name__}: {err}"}
 
 
+def ghost_for(path, reps, rows, reference_reps, source):
+    """3D Ghost Replay for the response; a failure there never breaks /analyze."""
+    import json
+    try:
+        from therapy.ghost_replay import ghost_replay
+        out = ghost_replay(reps, reference_reps, rows, source=source, path=path)
+        json.dumps(out, allow_nan=False)
+        return out
+    except Exception as err:                       # additive extra: report, do not fail the request
+        return {"version": 1, "status": "error", "message": f"{type(err).__name__}: {err}"}
+
+
 def _analyze_file(path, exercise, patient, target, encoder, references_dir, side):
     from model.session_reps import session_reps
     try:
@@ -181,4 +193,6 @@ def _analyze_file(path, exercise, patient, target, encoder, references_dir, side
             "ignored": [{"recorded_label": i.label, "best_angle": None if i.best is None else round(i.best, 1),
                          "start_frame": i.start, "end_frame": i.end} for i in ignored],
             "plausible_range": sorted([exercise.min_peak, exercise.max_peak]),
-            "clinical_insights": insights_for(path, exercise.key, reps, rows, side, judge.threshold)}
+            "clinical_insights": insights_for(path, exercise.key, reps, rows, side, judge.threshold),
+            "ghost_replay": ghost_for(path, reps, rows, ref,
+                                      "physio_reference" if saved is not None else "session_reference_reps")}

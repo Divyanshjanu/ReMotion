@@ -7,7 +7,8 @@ API address: REMOTION_API (default http://localhost:8000).
 
 Tabs:
     Check a recording   upload a session CSV, every rep judged like the live game, plus
-                        Clinical insights (fatigue drift, left/right favoring, painful arc)
+                        Clinical insights (fatigue drift, left/right favoring, painful arc) and a
+                        3D Ghost Replay of each rep against the reference (joint coordinates only)
     Patient progress    saved session summaries per exercise: best angle, left/right gap, reps
 """
 import html
@@ -224,6 +225,158 @@ def show_insights(ins):
             else:
                 col.altair_chart(chart, use_container_width=True, theme=None)
                 col.caption(note)
+
+
+GHOST_COLOR, PATIENT_COLOR, HOT_COLOR = "#86efac", "#0891b2", "#ef4444"
+
+
+def _arr(nested):
+    """JSON lists (None for missing) -> float array with NaN."""
+    import numpy as np
+    return np.array(nested, dtype=float)
+
+
+def joint_deviation(rep, ghost):
+    """Per frame and joint: distance between the patient's joint and the ghost's (torso lengths)."""
+    import numpy as np
+    with np.errstate(invalid="ignore"):
+        return np.linalg.norm(_arr(rep["frames"]) - _arr(ghost), axis=-1)
+
+
+def _bone_xyz(frame, bones):
+    """One frame's joints -> x, y, z lists for all bones, with gaps between bones."""
+    xs, ys, zs = [], [], []
+    for a, b in bones:
+        for j in (a, b):
+            p = frame[j]
+            xs.append(p[0])
+            ys.append(p[1])
+            zs.append(p[2])
+        xs.append(None)
+        ys.append(None)
+        zs.append(None)
+    return xs, ys, zs
+
+
+def view_box(*skeletons, pad=0.25):
+    """A fixed cube around the ghost and this rep (all frames), so the view does not rescale while it plays."""
+    import numpy as np
+    pts = np.concatenate([s.reshape(-1, 3) for s in skeletons])
+    pts = pts[np.all(np.isfinite(pts), axis=1)]
+    if not len(pts):
+        return {"x": [-1, 1], "y": [-1, 1], "z": [0, 2]}
+    lo, hi = pts.min(axis=0), pts.max(axis=0)
+    centre, half = (lo + hi) / 2, float((hi - lo).max()) / 2 + pad
+    box = {k: [float(centre[i] - half), float(centre[i] + half)] for i, k in enumerate("xyz")}
+    box["z"] = [min(box["z"][0], -0.05), box["z"][1]]        # keep the floor (feet at z = 0) in view
+    return box
+
+
+def ghost_figure(gr, rep):
+    """Plotly 3D figure: ghost (green, dashed, see-through) + patient (cyan, red joints where far off),
+    animated over the rep with Play / Pause and a 0-100% slider. Axes are fixed for every frame."""
+    import numpy as np
+    import plotly.graph_objects as go
+    ghost, frames, bones = _arr(gr["ghost"]), _arr(rep["frames"]), gr["bones"]
+    dev = joint_deviation(rep, gr["ghost"])
+    hot = gr.get("high_deviation", 0.25)
+    names = [n.replace("_", " ") for n in gr["joints"]]
+    pct = np.linspace(0, 100, len(frames)).round().astype(int)
+
+    def nan_to_none(v):
+        return [None if not np.isfinite(x) else float(x) for x in v]
+
+    def traces(f):
+        gx, gy, gz = _bone_xyz(ghost[f].tolist(), bones)
+        px, py, pz = _bone_xyz(frames[f].tolist(), bones)
+        d = dev[f]
+        colors = [HOT_COLOR if np.isfinite(x) and x > hot else PATIENT_COLOR for x in d]
+        text = [f"{n}: {x:.2f}" if np.isfinite(x) else f"{n}: -" for n, x in zip(names, d)]
+        return [
+            go.Scatter3d(x=gx, y=gy, z=gz, mode="lines", name="Ghost (reference)", opacity=0.7,
+                         line=dict(color=GHOST_COLOR, width=16), hoverinfo="skip"),
+            go.Scatter3d(x=nan_to_none(ghost[f, :, 0]), y=nan_to_none(ghost[f, :, 1]), z=nan_to_none(ghost[f, :, 2]),
+                         mode="markers", showlegend=False, opacity=0.7, marker=dict(size=7, color=GHOST_COLOR),
+                         hoverinfo="skip"),
+            go.Scatter3d(x=px, y=py, z=pz, mode="lines", name=f"Rep {rep['rep']}",
+                         line=dict(color=PATIENT_COLOR, width=6), hoverinfo="skip"),
+            go.Scatter3d(x=nan_to_none(frames[f, :, 0]), y=nan_to_none(frames[f, :, 1]),
+                         z=nan_to_none(frames[f, :, 2]), mode="markers", name="Joint far from ghost",
+                         marker=dict(size=6, color=colors, line=dict(width=0)), text=text,
+                         hovertemplate="%{text}<extra></extra>"),
+        ]
+
+    b = view_box(ghost, frames)
+    fig = go.Figure(data=traces(0), frames=[go.Frame(data=traces(f), name=str(p)) for f, p in enumerate(pct)])
+    step = {"frame": {"duration": 120, "redraw": True}, "transition": {"duration": 0}, "mode": "immediate"}
+    fig.update_layout(
+        height=560, margin=dict(l=0, r=0, t=10, b=0), paper_bgcolor="#ffffff", font=dict(family="Inter"),
+        legend=dict(orientation="h", y=1.02, x=0),
+        scene=dict(xaxis=dict(range=b["x"], title="", showticklabels=False, autorange=False),
+                   yaxis=dict(range=b["y"], title="", showticklabels=False, autorange=False),
+                   zaxis=dict(range=b["z"], title="", showticklabels=False, autorange=False),
+                   aspectmode="cube", camera=dict(eye=dict(x=0.55, y=-1.25, z=0.3), up=dict(x=0, y=0, z=1),
+                                                  center=dict(x=0, y=0, z=-0.05))),
+        updatemenus=[dict(type="buttons", direction="left", x=0, y=-0.02, xanchor="left", yanchor="top",
+                          showactive=False, buttons=[
+                              dict(label="▶ Play", method="animate", args=[None, {**step, "fromcurrent": True}]),
+                              dict(label="❚❚ Pause", method="animate",
+                                   args=[[None], {**step, "frame": {"duration": 0, "redraw": False}}])])],
+        sliders=[dict(active=0, x=0.18, y=-0.02, len=0.8, xanchor="left", yanchor="top",
+                      currentvalue=dict(prefix="Rep phase: ", suffix="%"),
+                      steps=[dict(label=str(p), method="animate", args=[[str(p)], step]) for p in pct],
+                      font=dict(size=10))])
+    return fig
+
+
+def ghost_label(rep):
+    dev = rep.get("mean_deviation")
+    angle = rep.get("best_angle")
+    return (f"Rep {rep['rep']} · {VERDICT_NAMES.get(rep.get('verdict'), rep.get('verdict') or '-')}"
+            + (f" · {angle:.0f}°" if angle is not None else "")
+            + (f" · deviation {dev:.2f}" if dev is not None else ""))
+
+
+def ghost_strip(gr, rep):
+    """Small summary: ghost source, joint that moved most differently, verdict."""
+    worst = (rep.get("worst_joint") or "none").replace("_", " ")
+    phase = rep.get("peak_phase_pct")
+    verdict = rep.get("verdict") or "-"
+    color = VERDICT_COLORS.get(verdict, "#94a3b8")
+    cells = [("Ghost", gr.get("ghost_label", gr.get("ghost_source", ""))),
+             ("Most different joint", worst + (f" (at {phase}% of the rep)" if phase is not None else "")),
+             ("Mean / peak deviation", f"{rep.get('mean_deviation') or 0:.2f} / {rep.get('peak_deviation') or 0:.2f} "
+                                       "torso lengths"),
+             ("Verdict", f'<b style="color:{color}">{html.escape(VERDICT_NAMES.get(verdict, verdict))}</b>')]
+    body = "".join(f'<div style="flex:1;min-width:160px"><div style="font-size:12px;color:#64748b">{k}</div>'
+                   f'<div style="font-size:13.5px;color:#0f172a">{v if k == "Verdict" else html.escape(str(v))}</div></div>'
+                   for k, v in cells)
+    return f'<div style="display:flex;gap:16px;flex-wrap:wrap;margin:2px 0 6px">{body}</div>'
+
+
+def show_ghost(gr):
+    """The 3D Ghost Replay section under Clinical insights (needs the API's ghost_replay field)."""
+    with card():
+        st.subheader("3D Ghost Replay (Privacy-First)")
+        st.caption(gr.get("caption") or "Reconstructed from 3D joint coordinates only — no video recorded or stored.")
+        if gr.get("status") != "ok":
+            st.caption(f"Replay not available for this file: {gr.get('reason') or gr.get('message')}")
+            return
+        reps = gr.get("reps") or []
+        numbers = [r["rep"] for r in reps]
+        start = numbers.index(gr["most_different_rep"]) if gr.get("most_different_rep") in numbers else 0
+        chosen = st.selectbox("Rep", numbers, index=start,
+                              format_func=lambda n: ghost_label(reps[numbers.index(n)]))
+        rep = reps[numbers.index(chosen)]
+        st.markdown(ghost_strip(gr, rep), unsafe_allow_html=True)
+        try:
+            fig = ghost_figure(gr, rep)
+        except ImportError:
+            st.caption("The 3D view needs the plotly package (pip install plotly).")
+            return
+        st.plotly_chart(fig, theme=None)
+        st.caption(f"Wide light green = ghost; thin cyan = this rep; red joints = more than {gr.get('high_deviation', 0.25)} "
+                   f"torso lengths from the ghost. {gr.get('note', '')}")
 
 
 def api_get(path):
@@ -507,6 +660,8 @@ with check:
 
         if out.get("clinical_insights"):
             show_insights(out["clinical_insights"])
+        if out.get("ghost_replay"):
+            show_ghost(out["ghost_replay"])
 
         table, crosstab, ignored = st.tabs(["Rep table", "Recorded label vs verdict",
                                             f"Ignored movements ({len(out['ignored'])})"])

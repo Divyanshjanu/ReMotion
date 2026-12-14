@@ -7,6 +7,7 @@ mediapipe>=0.10.14,<0.10.22   # newer versions drop mp.solutions.pose
 opencv-python-headless>=4.9,<4.12
 depthai>=3,<4
 pygame>=2.5
+pillow>=10       # arcade game sprites (game/arcade/art.py)
 flask>=3.0
 pandas>=2.0
 ai-edge-litert>=1.2,<3

@@ -120,7 +120,7 @@ Deployment optimizations:
 | Experiment tracking | MLflow run for every training and evaluation script |
 | Containers | `Dockerfile` (API + app), `Dockerfile.train` (cloud training), `docker-compose.yml` |
 | Serving | FastAPI (`service/`), Streamlit (`app/streamlit_app.py`) |
-| Agile Scrum | [TEAM TO WRITE: sprint length, board, stand-ups, how backlog items and issues were used] |
+| Agile workflow | Sprints of 3 weeks; no formal Scrum Master or Product Owner roles. Check-ins by video call and on recording days together; tasks agreed and tracked in the team group chat. Plan (proposal): Oct 21 proposal, Nov 3 pitch and hardware approval, Nov 17 live 3D skeleton + rep counting + dataset, Nov 28 classifier + game + cloud dashboard, Dec 5 full system tested, Dec 8 demo. The final presentation is on Dec 15 |
 
 Testing covers all 8 required types (unit, functional, system, integration, error handling,
 regression, performance, load / stress); files, counts and the load-test results are in
@@ -479,12 +479,17 @@ Future work:
 
 ## 9. Team contributions
 
-| Member | Contributions |
-| --- | --- |
-| Divyansh Janu | [TEAM TO FILL] |
-| Mirza Mustafa Ali Khana | [TEAM TO FILL] |
-| Aseem Syed | [TEAM TO FILL] |
-| Aradhya Marya | [TEAM TO FILL] |
+Roles as planned in the proposal (vision and depth pipeline, dataset and LSTM model, game,
+cloud dashboard and testing); all four of us recorded data.
+
+| Member | Role | Contributions |
+| --- | --- | --- |
+| Divyansh Janu | Dataset + LSTM model (with Aseem), game (with Mustafa), cloud dashboard + testing | Repository and pull requests, Raspberry Pi / OAK-D setup and runs, Azure deployment, tests and CI, squat, arm raise and angle-check recordings |
+| Mirza Mustafa Ali Khana | Game (with Divyansh) | Code review of the arcade games (PR #22: changes requested, re-review, approval), squat (Nov 28), arm raise and angle-check recordings (Dec 11) |
+| Aseem Syed | Vision + depth pipeline (with Aradhya), dataset + LSTM model (with Divyansh) | Squat, arm raise and angle-check recordings (Dec 10) |
+| Aradhya Marya | Vision + depth pipeline (with Aseem) | Squat (Nov 28, 2 sessions), arm raise and angle-check recordings (Dec 10), physio reference recordings and game tests on the Pi (Dec 11) |
+
+[TEAM TO FILL: anything else each person did]
 
 ## 10. AI assistance reflection
 

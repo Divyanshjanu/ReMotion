@@ -11,12 +11,17 @@ INFT 41000 (Deploying AI Systems), combined final project.
 
 ## Team
 
-| Member | Contributions |
-| --- | --- |
-| Divyansh Janu | [TEAM TO FILL] |
-| Mirza Mustafa Ali Khana | [TEAM TO FILL] |
-| Aseem Syed | [TEAM TO FILL] |
-| Aradhya Marya | [TEAM TO FILL] |
+Roles as planned in the proposal (vision and depth pipeline, dataset and LSTM model, game,
+cloud dashboard and testing); all four of us recorded data.
+
+| Member | Role | Contributions |
+| --- | --- | --- |
+| Divyansh Janu | Dataset + LSTM model (with Aseem), game (with Mustafa), cloud dashboard + testing | Repository and pull requests, Raspberry Pi / OAK-D setup and runs, Azure deployment, tests and CI, squat, arm raise and angle-check recordings |
+| Mirza Mustafa Ali Khana | Game (with Divyansh) | Code review of the arcade games (PR #22: changes requested, re-review, approval), squat (Nov 28), arm raise and angle-check recordings (Dec 11) |
+| Aseem Syed | Vision + depth pipeline (with Aradhya), dataset + LSTM model (with Divyansh) | Squat, arm raise and angle-check recordings (Dec 10) |
+| Aradhya Marya | Vision + depth pipeline (with Aseem) | Squat (Nov 28, 2 sessions), arm raise and angle-check recordings (Dec 10), physio reference recordings and game tests on the Pi (Dec 11) |
+
+[TEAM TO FILL: anything else each person did]
 
 ## Computer vision task
 

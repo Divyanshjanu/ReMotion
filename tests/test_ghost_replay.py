@@ -80,6 +80,21 @@ def test_skeleton_stands_on_its_feet_and_hips_drop_in_a_squat():
     assert torso == pytest.approx(1.0, abs=0.05)
 
 
+def test_camera_tilt_is_taken_out():
+    """A camera tilted down makes the whole body lean; the person stands straight at the start of the rep."""
+    a = np.radians(20)
+    tilt = np.array([[1, 0, 0], [0, np.cos(a), -np.sin(a)], [0, np.sin(a), np.cos(a)]])   # about MediaPipe's x
+    straight, tilted = rep_sample(), rep_sample()
+    pts = tilted[:, 3:].reshape(len(tilted), 33, 3) @ tilt.T
+    tilted[:, 3:] = pts.reshape(len(tilted), -1)
+    skel = gr.skeleton(tilted)
+    j = gr.NAMES.index
+    up = (skel[0, j("left_shoulder")] + skel[0, j("right_shoulder")]) / 2
+    assert abs(up[0]) < 1e-6 and abs(up[1]) < 1e-6 and up[2] > 1                  # vertical at the start
+    r = gr.ghost_replay([rep(tilted)], straight[None])["reps"][0]
+    assert r["mean_deviation"] < 0.05                                            # same rep, just a tilted camera
+
+
 def test_deviated_joint_is_named():
     ghost = rep_sample()
     off = rep_sample(move={15: (0.0, 0.3, 0.0)})        # left wrist 30 cm lower all rep
@@ -263,3 +278,29 @@ def test_streamlit_handles_unavailable_and_missing_ghost(live_api, tmp_path, clo
     out.pop("ghost_replay")                              # older API: no section, no error
     at = _app(live_api, monkeypatch, out)
     assert not at.exception and not any(h.value.startswith("3D Ghost") for h in at.subheader)
+
+
+def _app_functions():
+    """The replay helpers from app/streamlit_app.py, without running the Streamlit page."""
+    import os
+    src = open(os.path.join(os.path.dirname(__file__), "..", "app", "streamlit_app.py")).read()
+    ns = {"VERDICT_NAMES": {}, "VERDICT_COLORS": {}}
+    exec(src[src.index("GHOST_COLOR, PATIENT_COLOR"):src.index("def ghost_label")], ns)
+    return ns
+
+
+def test_player_keeps_the_turned_camera_while_playing():
+    """Plotly's own Play redraws every frame and puts the camera back to the start view; the
+    replay uses its own player, which reads the viewer's camera before drawing each frame."""
+    pytest.importorskip("plotly")
+    ns = _app_functions()
+    sample = rep_sample()
+    out = gr.ghost_replay([rep(sample), rep(rep_sample(depth=130))], sample[None])
+    page = ns["ghost_player_html"](out, out["reps"][1], plotly_js="<script></script>")
+    assert "getCamera()" in page and '"scene.camera": cam' in page
+    frames = json.loads(page.split("const FRAMES = ")[1].split(";\n")[0])
+    assert len(frames) == gr.FRAMES and len(frames[0]["x"]) == 4 and len(frames[0]["c"]) == len(gr.JOINTS)
+    fig_json = json.loads(page.split("const FIG = ")[1].split(";\n")[0])
+    assert "frames" not in fig_json                                     # no Plotly animation frames
+    assert not fig_json["layout"].get("updatemenus") and not fig_json["layout"].get("sliders")  # one Play only
+    assert ns["_plotly_js_version"]() in ns["ghost_player_html"](out, out["reps"][0])  # CDN file matches

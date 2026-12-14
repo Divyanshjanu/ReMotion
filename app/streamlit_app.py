@@ -18,6 +18,7 @@ import altair as alt
 import pandas as pd
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 
 API = os.environ.get("REMOTION_API", "http://localhost:8000").rstrip("/")
 API_KEY = os.environ.get("REMOTION_API_KEY")       # only needed when the API requires it
@@ -329,6 +330,79 @@ def ghost_figure(gr, rep):
     return fig
 
 
+PLAYER_JS = """
+function start() {
+const g = document.getElementById("g"), ph = document.getElementById("ph"), lab = document.getElementById("lab");
+Plotly.newPlot(g, FIG.data, FIG.layout, {displaylogo: false, responsive: true});
+let at = 0, timer = null;
+function camera() {            // the view the person has turned to right now
+  const s = g._fullLayout && g._fullLayout.scene && g._fullLayout.scene._scene;
+  return s && s.getCamera ? s.getCamera() : null;
+}
+function show(k) {             // next frame, drawn with that same view (never back to the start view)
+  at = k;
+  const f = FRAMES[k], cam = camera();
+  Plotly.update(g, {x: f.x, y: f.y, z: f.z, "marker.color": [GC, GC, PC, f.c], text: [null, null, null, f.t]},
+                cam ? {"scene.camera": cam} : {}, [0, 1, 2, 3]);
+  ph.value = k;
+  lab.textContent = "Rep phase: " + PCT[k] + "%";
+}
+function pause() { if (timer) { clearInterval(timer); timer = null; } }
+document.getElementById("play").onclick = () => {
+  if (timer) return;
+  if (at >= FRAMES.length - 1) show(0);
+  timer = setInterval(() => { if (at >= FRAMES.length - 1) { pause(); return; } show(at + 1); }, STEP_MS);
+};
+document.getElementById("pause").onclick = pause;
+ph.oninput = () => { pause(); show(+ph.value); };
+}
+(function wait() { if (window.Plotly) start(); else setTimeout(wait, 50); })();   // CDN or the backup copy
+"""
+
+
+def ghost_player_html(gr, rep, plotly_js=None):
+    """The 3D replay as a small page with its own Play / Pause / slider. Plotly's built-in Play redraws
+    the scene every frame and puts the camera back to the start view; this player reads the camera
+    the person turned to before every frame and keeps it."""
+    import json
+    import plotly
+    fig = ghost_figure(gr, rep)
+    frames = [{"x": [t.x for t in f.data], "y": [t.y for t in f.data], "z": [t.z for t in f.data],
+               "c": list(f.data[3].marker.color), "t": list(f.data[3].text)} for f in fig.frames]
+    pct = [int(f.name) for f in fig.frames]
+    fig.frames = ()
+    fig.layout.updatemenus = ()                        # this page has its own Play / Pause / slider
+    fig.layout.sliders = ()
+    fig.update_layout(height=540, template="plotly_white", font=dict(family="Inter, Arial, sans-serif"))
+    if plotly_js is None:
+        v = _plotly_js_version()
+        backup = f"https://cdn.jsdelivr.net/npm/plotly.js-dist-min@{v}/plotly.min.js"
+        plotly_js = (f'<script src="https://cdn.plot.ly/plotly-{v}.min.js" onerror="var s=document.createElement('
+                     f"'script');s.src='{backup}';document.head.appendChild(s)\"></script>")
+    data = json.dumps(fig.to_plotly_json(), cls=plotly.utils.PlotlyJSONEncoder)
+    btn = ("font:600 14px Inter,Arial,sans-serif;padding:8px 14px;border:1px solid #CBD5E1;border-radius:8px;"
+           "background:#FFFFFF;color:#0F172A;cursor:pointer")
+    return f"""<!DOCTYPE html><html><head><meta charset="utf-8">{plotly_js}</head>
+<body style="margin:0;background:#FFFFFF">
+<div id="g" style="height:540px"></div>
+<div style="display:flex;gap:12px;align-items:center;font:14px Inter,Arial,sans-serif;color:#334155;padding:4px 4px 0">
+<button id="play" style="{btn}">&#9654; Play</button><button id="pause" style="{btn}">&#10074;&#10074; Pause</button>
+<input id="ph" type="range" min="0" max="{len(frames) - 1}" value="0" style="flex:1;accent-color:{PATIENT_COLOR}">
+<span id="lab" style="min-width:130px">Rep phase: 0%</span></div>
+<script>
+const FIG = {data};
+const FRAMES = {json.dumps(frames)};
+const PCT = {json.dumps(pct)}, GC = "{GHOST_COLOR}", PC = "{PATIENT_COLOR}", STEP_MS = 120;
+{PLAYER_JS}
+</script></body></html>"""
+
+
+def _plotly_js_version():
+    """plotly.js version bundled with the installed plotly package (for the matching CDN file)."""
+    from plotly.offline import get_plotlyjs_version
+    return get_plotlyjs_version()
+
+
 def ghost_label(rep):
     dev = rep.get("mean_deviation")
     angle = rep.get("best_angle")
@@ -370,11 +444,11 @@ def show_ghost(gr):
         rep = reps[numbers.index(chosen)]
         st.markdown(ghost_strip(gr, rep), unsafe_allow_html=True)
         try:
-            fig = ghost_figure(gr, rep)
+            page = ghost_player_html(gr, rep)
         except ImportError:
             st.caption("The 3D view needs the plotly package (pip install plotly).")
             return
-        st.plotly_chart(fig, theme=None)
+        components.html(page, height=600)
         st.caption(f"Wide light green = ghost; thin cyan = this rep; red joints = more than {gr.get('high_deviation', 0.25)} "
                    f"torso lengths from the ghost. {gr.get('note', '')}")
 

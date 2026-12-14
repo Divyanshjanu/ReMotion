@@ -10,6 +10,28 @@ python -m pytest -q tests/test_api.py       # one area
 REMOTION_LOAD_CLIENTS=50 REMOTION_LOAD_REQUESTS=20 python -m pytest tests/test_load.py -s   # heavier load
 ```
 
+## The 8 required test types at a glance
+
+| # | Type | Main files | Tests |
+| --- | --- | --- | --- |
+| 1 | Unit | `test_angles.py`, `test_pose3d.py`, `test_reference.py`, `test_dataset.py`, `test_clinical_insights.py`, `test_ghost_replay.py`, `test_arcade.py`, ... | see the table below |
+| 2 | Functional | `test_api.py`, `test_azure_sessions.py` | 15 + 23 |
+| 3 | System | `test_system.py` (Streamlit app over real HTTP to the running API), Streamlit sections in `test_clinical_insights.py` and `test_ghost_replay.py` | 3 + 4 |
+| 4 | Integration | `test_session_reps.py`, `test_tflite.py`, `test_intellirehab.py`, `test_cloud.py` | 6 + 5 + 5 + 9 |
+| 5 | Error handling | `test_api.py`, `test_system.py`, `test_live_fixes.py`, unavailable / error paths in `test_ghost_replay.py` and `test_clinical_insights.py` | in those files |
+| 6 | Regression | `test_tflite.py`, `test_dataset.py`, `test_live_fixes.py`, `test_pipeline_fixes.py`, review fixes in `test_arcade.py` | in those files |
+| 7 | Performance | `test_load.py` (p50 / p95 printed), `experiments/coral_benchmark.py`, fps and ms per rep printed by `experiments/play.py` on the Pi | 3 + manual |
+| 8 | Load / stress | `test_load.py`: `/judge` and `/analyze` under concurrent clients, bad-request burst | 3 |
+
+Whole suite: `python -m pytest -q` [MAC], also run by CI on every pull request.
+
+Latest load run (`python -m pytest tests/test_load.py -s`, [MAC]), copy the printed lines here:
+
+| Endpoint | Requests | Clients | req/s | p50 (ms) | p95 (ms) |
+| --- | --- | --- | --- | --- | --- |
+| `POST /judge` | 50 | 10 | 414 | 22.3 | 39.1 |
+| `POST /analyze` | 10 | 5 | 11.2 | 436 | 448 |
+
 ## What is tested, by type
 
 | Type | What it checks | Files |
@@ -21,7 +43,10 @@ REMOTION_LOAD_CLIENTS=50 REMOTION_LOAD_REQUESTS=20 python -m pytest tests/test_l
 | Error handling | Unknown exercise, wrong rep shape, text instead of numbers, NaN, empty or non-ReMotion file, too few reference reps, missing reference (404), missing model (503), API down (clear message in the app), no TensorFlow on the Pi (friendly message, no crash) | `test_api.py`, `test_system.py`, `test_live_fixes.py` |
 | Regression | Behaviour that once broke stays fixed: Coral layout (BatchNorm before ReLU, one scale per tensor), outlier clipping, case-insensitive patient names, depth off by default, symmetry on the right joint, squat lean the physio accepted is not a cheat | `test_tflite.py`, `test_dataset.py`, `test_cloud.py`, `test_live_fixes.py`, `test_symmetry_dashboard.py` |
 | Performance | Time per request is measured and printed (p50 / p95); the live game prints fps and ms per rep on the Pi | `test_load.py`, `experiments/play.py --headless`, `experiments/coral_benchmark.py` |
-| Load / stress | Many clients sending requests at the same time: every request must succeed, p95 latency must stay under 2 s; bad requests in a burst must not break the server | `test_load.py` |
+| Load / stress | Many clients at the same time: `POST /judge` (10 clients x 5 requests, every request must succeed, p95 under 2 s) and `POST /analyze` with whole recordings incl. Clinical insights and Ghost Replay (5 clients x 2 recordings, every one must succeed, p95 under 10 s); bad requests in a burst must not break the server | `test_load.py` |
+| Clinical insights | Fatigue drift (range and form distance, direction per exercise, fewer than 4 reps), left/right favoring (one side, alternating sides, one-sided exercises = N/A), painful arc (a slow band in most reps vs one slow rep, low fps, noise), tied timestamps, NaN never in the JSON, `/analyze` keeps every old field, the Streamlit section | `test_clinical_insights.py` |
+| 3D Ghost Replay | Identical rep = 0 deviation, moved / scaled / turned body still overlaps, feet on the floor and hips drop in a squat, the deviating joint is named, fast and slow reps line up, missing landmark columns = unavailable, NaN / inf never in the JSON, payload size and rep cap, `/analyze` integration, the Streamlit section (rep picker, unavailable, older API) | `test_ghost_replay.py` |
+| Arcade games | Angle to pose, scoring / combo / shield, replay timing, every game draws every verdict, headless preview, sprite cache; after code review: clock jumping back, no target or NaN angle, shared glow sprites not changed, surfaces reused, drone knock-back the same at 5 and 30 fps, broken cache file redrawn | `test_arcade.py` |
 
 ## Cloud (Azure)
 

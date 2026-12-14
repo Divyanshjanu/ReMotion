@@ -165,3 +165,74 @@ def test_cache_can_be_switched_off(sprite_cache, monkeypatch):
     from PIL import Image
     art.cached("off", __file__, lambda: Image.new("RGBA", (2, 2)))
     assert not sprite_cache.exists() or not list(sprite_cache.glob("off_*.png"))
+
+
+# ---------------------------------------------------------------- review fixes (PR #22)
+
+def test_clock_jumping_back_never_crashes_or_brightens_the_flash(screen):
+    g = make_game(SQUAT)
+    st = state_for(SQUAT)
+    g.draw(screen, (0, 0, 640, 540), st, 170, now=100.0)
+    g.on_rep("cheat", 150, st.plan.target, now=100.1)
+    g.draw(screen, (0, 0, 640, 540), st, 170, now=100.1 + IMPACT_S)   # impact: flash = 1
+    before = g.flash
+    for now in (50.0, 10.0, 200.0, 0.0):                               # the Pi clock syncs and jumps around
+        g.draw(screen, (0, 0, 640, 540), st, 170, now=now)
+        assert 0.0 <= g.flash <= before
+
+
+def test_no_target_and_unknown_angle_draw_without_crashing(screen):
+    from types import SimpleNamespace
+    g = make_game(ARM)
+    st = state_for(ARM)
+    st.plan = SimpleNamespace(level=1, target=None)
+    g.draw(screen, (0, 0, 640, 540), st, None, now=0.0)
+    g.draw(screen, (0, 0, 640, 540), st, float("nan"), now=0.2)
+    assert g.pose(float("nan"), 45.0) == 0.0 and g.pose(30.0, None) == 0.0
+
+
+def test_faded_glow_never_changes_the_shared_sprite(screen):
+    g = make_game(SQUAT)
+    full = g.glow_dot((255, 45, 111), 5)
+    faded = g.glow_dot((255, 45, 111), 5, alpha=60)
+    assert faded is not full and full.get_alpha() in (None, 255) and faded.get_alpha() == 32
+    assert g.glow_dot((255, 45, 111), 5, alpha=63) is faded          # same fade level -> same cached copy
+
+
+def test_panels_and_shadows_are_reused_between_frames(screen):
+    g = make_game(SQUAT)
+    st = state_for(SQUAT)
+    def sprites():
+        return {k: v for k, v in g._dots.items() if k[0] in ("panel", "shadow")}
+    g.draw(screen, (0, 0, 640, 540), st, 170, now=0.0)
+    first = sprites()
+    for t in (0.2, 0.4, 0.6):
+        g.draw(screen, (0, 0, 640, 540), st, 170, now=t)
+    assert sprites().keys() == first.keys() and all(sprites()[k] is first[k] for k in first)
+    assert g.shadow(140, 24) is g.shadow(140, 24)
+
+
+def test_drone_knockback_fades_by_time_not_by_frame_rate(screen):
+    st = state_for(ARM)
+    left = {}
+    for fps in (5, 30):
+        g = make_game(ARM)
+        g.draw(screen, (0, 0, 640, 540), st, 15, now=0.0)
+        g.drone_dx = 30.0
+        for i in range(1, fps + 1):                                    # one second of frames
+            g.draw(screen, (0, 0, 640, 540), st, 15, now=i / fps)
+        left[fps] = g.drone_dx
+    assert left[5] == pytest.approx(left[30], rel=0.05)
+
+
+def test_broken_or_half_written_cache_file_is_drawn_again(sprite_cache):
+    from PIL import Image
+    from game.arcade import art
+    art.cached("probe2", __file__, lambda: Image.new("RGBA", (3, 3), (0, 255, 0, 255)))
+    png = next(sprite_cache.glob("probe2_*.png"))
+    png.write_bytes(b"\x89PNG\r\n\x1a\n broken")                         # crash while saving, disk error ...
+    img = art.cached("probe2", __file__, lambda: Image.new("RGBA", (3, 3), (0, 0, 255, 255)))
+    assert img.getpixel((0, 0)) == (0, 0, 255, 255)
+    assert not list(sprite_cache.glob("*.tmp.png"))                     # no temp files left behind
+    with Image.open(png) as again:
+        assert again.size == (3, 3)                                      # the good file replaced the broken one

@@ -175,7 +175,11 @@ class LightningMage(ArcadeGame):
         import pygame
         scene.blit(self.bg, (0, 0))
         scene.blit(self.rune, (self.px - self.rune.get_width() / 2, self.ground - 18), special_flags=pygame.BLEND_ADD)
-        self.drone_dx *= 0.97
+        # knock-back fades by time, not by frame, so it looks the same at 5 fps (Pi) and 30 fps
+        last = getattr(self, "_drone_t", None)
+        dt = 0.0 if last is None else max(0.0, min(0.5, now - last))
+        self._drone_t = now
+        self.drone_dx *= 0.97 ** (dt * 30)
         # drone (hidden for a moment after it is destroyed)
         dx, dy = self.drone_pos(now)
         if now >= getattr(self, "drone_gone_until", 0):
@@ -194,9 +198,7 @@ class LightningMage(ArcadeGame):
         lean = self.leaning(now)
         if lean:
             sprite = pygame.transform.rotate(sprite, lean)
-        shadow = pygame.Surface((150, 26), pygame.SRCALPHA)
-        pygame.draw.ellipse(shadow, (0, 0, 0, 120), (0, 0, 150, 26))
-        scene.blit(shadow, (self.px - 75, self.ground - 12))
+        scene.blit(self.shadow(150, 26), (self.px - 75, self.ground - 12))
         scene.blit(sprite, (self.px - FEET[0] - (sprite.get_width() - SPRITE_W) / 2,
                             self.ground - FEET[1] - (sprite.get_height() - SPRITE_H) / 2))
         hand = self.joint(deg, "hand")
@@ -227,7 +229,9 @@ class LightningMage(ArcadeGame):
             pts.append((start[0] + (end[0] - start[0]) * k + rnd.uniform(-10, 10),
                         start[1] + (end[1] - start[1]) * k + rnd.uniform(-22, 22)))
         pts.append(end)
-        glow = pygame.Surface(scene.get_size(), pygame.SRCALPHA)
+        glow = self.overlay() if scene.get_size() == (self.w, self.h) else \
+            pygame.Surface(scene.get_size(), pygame.SRCALPHA)
+        glow.fill((0, 0, 0, 0))
         pygame.draw.lines(glow, color + (90,), False, pts, 3 if weak else 12)
         scene.blit(glow, (0, 0), special_flags=pygame.BLEND_ADD)
         pygame.draw.lines(scene, (240, 249, 255), False, pts, 1 if weak else 3)

@@ -179,9 +179,7 @@ class LaserDodge(ArcadeGame):
         scene.blit(dot, (tx + 13 - dot.get_width() / 2, self.beam_y - dot.get_height() / 2),
                    special_flags=pygame.BLEND_ADD)
         # shadow + ninja
-        sh = pygame.Surface((140, 24), pygame.SRCALPHA)
-        pygame.draw.ellipse(sh, (0, 0, 0, 120), (0, 0, 140, 24))
-        scene.blit(sh, (self.px - 60, self.ground - 10))
+        scene.blit(self.shadow(140, 24), (self.px - 60, self.ground - 10))
         sprite = self.frames[self.frame_index(p)]
         lean = self.leaning(now)
         if lean:

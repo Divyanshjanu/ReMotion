@@ -142,14 +142,16 @@ def cached(name, source_file, make):
         try:
             with Image.open(path) as img:
                 return img.convert("RGBA")
-        except OSError:
-            pass                                   # broken file: draw it again
+        except (OSError, ValueError, SyntaxError):   # broken or half-written file: draw it again
+            pass
     img = make()
+    tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp.png")
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        img.save(path)
+        img.save(tmp)
+        os.replace(tmp, path)                      # whole file or nothing: no half-written PNG
     except OSError:
-        pass                                       # read-only disk: just keep it in memory
+        tmp.unlink(missing_ok=True)                # read-only disk: just keep it in memory
     return img
 
 

@@ -304,3 +304,20 @@ def test_player_keeps_the_turned_camera_while_playing():
     assert "frames" not in fig_json                                     # no Plotly animation frames
     assert not fig_json["layout"].get("updatemenus") and not fig_json["layout"].get("sliders")  # one Play only
     assert ns["_plotly_js_version"]() in ns["ghost_player_html"](out, out["reps"][0])  # CDN file matches
+
+
+def test_replay_opens_on_the_peak_frame_with_a_red_legend_dot():
+    pytest.importorskip("plotly")
+    ns = _app_functions()
+    sample = rep_sample()
+    out = gr.ghost_replay([rep(sample), rep(rep_sample(depth=130))], sample[None])
+    r = out["reps"][1]
+    start = ns["start_frame"](r, gr.FRAMES)
+    assert start == round(r["peak_phase_pct"] / 100 * (gr.FRAMES - 1)) and 0 < start < gr.FRAMES - 1
+    assert ns["start_frame"]({"peak_phase_pct": None}, gr.FRAMES) == gr.FRAMES // 2
+    page = ns["ghost_player_html"](out, r, plotly_js="<script></script>")
+    assert f"START = {start};" in page and f'value="{start}"' in page
+    fig = ns["ghost_figure"](out, r)
+    legend = [t for t in fig.data if t.name == "Joint far from ghost"]
+    assert len(legend) == 1 and legend[0].marker.color == ns["HOT_COLOR"]
+    assert not any(t.showlegend is not False and t.name == "Joints" for t in fig.data)

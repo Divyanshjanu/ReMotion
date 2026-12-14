@@ -24,13 +24,16 @@ API = os.environ.get("REMOTION_API", "http://localhost:8000").rstrip("/")
 API_KEY = os.environ.get("REMOTION_API_KEY")       # only needed when the API requires it
 TIMEOUT = 60
 
-BRAND = "#4f46e5"
+# MedTech palette: teal for actions, emerald good, amber warning, coral red only for alerts, slate reference
+BRAND = "#0D9488"
+BRAND_DARK = "#0F766E"
+GOOD, WARN, ALERT, SLATE = "#10B981", "#F59E0B", "#EF4444", "#64748B"
 VERDICTS = ["correct", "incorrect", "form", "cheat", "reference"]
-VERDICT_COLORS = {"correct": "#16a34a", "incorrect": "#f59e0b", "form": "#f97316",
-                  "cheat": "#dc2626", "reference": "#94a3b8"}
+VERDICT_COLORS = {"correct": GOOD, "incorrect": WARN, "form": "#F97316",
+                  "cheat": ALERT, "reference": SLATE}
 VERDICT_NAMES = {"correct": "Good", "incorrect": "Not far enough", "form": "Form off",
                  "cheat": "Cheat", "reference": "Reference"}
-SIDE_COLORS = {"left": "#4f46e5", "right": "#db2777", "both": "#4f46e5"}
+SIDE_COLORS = {"left": BRAND, "right": "#0EA5E9", "both": BRAND}
 
 STYLE = """
 <style>
@@ -38,15 +41,15 @@ STYLE = """
 html, body, [class*="css"], .stApp, .stMarkdown, button, input, textarea { font-family: 'Inter', sans-serif !important; }
 #MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"] { visibility: hidden; }
 header[data-testid="stHeader"] { background: transparent; height: 0; }
-.stApp { background: #f6f7fb; }
-.block-container { padding-top: 2.2rem; max-width: 1180px; }
+.stApp { background: #F4F7FA; }
+.block-container { padding: 2rem 2.5rem 3rem; max-width: 1280px; }
 h2, h3 { font-weight: 700 !important; letter-spacing: -0.3px; color: #0f172a; }
 
 /* hero */
 .rm-hero { border-radius: 20px; padding: 28px 32px; color: white; margin-bottom: 18px;
            background: radial-gradient(circle at 85% 20%, rgba(255,255,255,.18), transparent 40%),
-                       linear-gradient(135deg, #4f46e5 0%, #7c3aed 55%, #db2777 100%);
-           box-shadow: 0 12px 32px rgba(79,70,229,.25); }
+                       linear-gradient(120deg, #0B1220 0%, #0F3D4C 55%, #0D9488 100%);
+           box-shadow: 0 12px 32px rgba(11,18,32,.22); }
 .rm-hero h1 { color: white !important; font-size: 40px !important; font-weight: 800 !important; margin: 0 !important;
               padding: 0 !important; letter-spacing: -1px; }
 .rm-hero p { margin: 4px 0 14px; opacity: .9; font-size: 15.5px; }
@@ -54,32 +57,33 @@ h2, h3 { font-weight: 700 !important; letter-spacing: -0.3px; color: #0f172a; }
 .rm-pill { font-size: 12.5px; padding: 5px 12px; border-radius: 999px; background: rgba(255,255,255,.16);
            border: 1px solid rgba(255,255,255,.28); backdrop-filter: blur(4px); }
 .rm-pill.ok::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
-                      background: #4ade80; margin-right: 7px; box-shadow: 0 0 0 3px rgba(74,222,128,.25); }
+                      background: #34D399; margin-right: 7px; box-shadow: 0 0 0 3px rgba(52,211,153,.25); }
 
 /* tabs as a segmented control */
 .stTabs [role="tablist"], .stTabs [data-baseweb="tab-list"] { background: white; padding: 5px; border-radius: 14px;
       gap: 4px; box-shadow: 0 1px 2px rgba(15,23,42,.06); width: fit-content; border: none; }
 [data-testid="stTab"], button[data-baseweb="tab"] { padding: 8px 18px !important; border-radius: 10px; }
-[data-testid="stTab"][aria-selected="true"], button[data-baseweb="tab"][aria-selected="true"] { background: #eef2ff; }
-[data-testid="stTab"][aria-selected="true"] p, button[data-baseweb="tab"][aria-selected="true"] p { color: #4f46e5; font-weight: 600; }
+[data-testid="stTab"][aria-selected="true"], button[data-baseweb="tab"][aria-selected="true"] { background: #CCFBF1; }
+[data-testid="stTab"][aria-selected="true"] p, button[data-baseweb="tab"][aria-selected="true"] p { color: #0F766E; font-weight: 600; }
 .stTabs .react-aria-SelectionIndicator, div[data-baseweb="tab-highlight"], div[data-baseweb="tab-border"] { display: none; }
 
 /* cards */
 [data-testid="stVerticalBlockBorderWrapper"]:has(.rm-card-mark),
 [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .rm-card-mark) {
-      background: white; border: none !important; border-radius: 18px; padding: 22px 24px;
-      box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 30px rgba(15,23,42,.06); }
+      background: #FFFFFF; border: 1px solid #E2E8F0 !important; border-radius: 16px; padding: 22px 24px;
+      box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 8px 24px rgba(15,23,42,.05); }
 [data-testid="stElementContainer"]:has(.rm-card-mark), .element-container:has(.rm-card-mark) { display: none; }
 div[data-testid="stMetric"] { background: #f8fafc; border-radius: 14px; padding: 14px 18px; }
 [data-testid="stMetricValue"] { font-weight: 700; }
-.stButton button[kind="primary"] { background: linear-gradient(135deg, #4f46e5, #7c3aed); border: none;
-      border-radius: 10px; padding: .55rem 1.8rem; font-weight: 600; box-shadow: 0 6px 16px rgba(79,70,229,.3); }
-[data-testid="stFileUploaderDropzone"] { border-radius: 14px; border: 1.5px dashed #c7cbe0; background: #fafbff; }
+.stButton button[kind="primary"] { background: #0D9488; border: none; color: #FFFFFF;
+      border-radius: 10px; padding: .55rem 1.8rem; font-weight: 600; box-shadow: 0 6px 16px rgba(13,148,136,.28); }
+.stButton button[kind="primary"]:hover { background: #0F766E; color: #FFFFFF; }
+[data-testid="stFileUploaderDropzone"] { border-radius: 14px; border: 1.5px dashed #99D5CF; background: #F8FBFB; }
 
 /* KPI cards */
 .rm-cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin: 6px 0 14px; }
-.rm-card { background: white; border-radius: 16px; padding: 16px 18px;
-           box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 30px rgba(15,23,42,.06); }
+.rm-card { background: #FFFFFF; border-radius: 16px; padding: 16px 18px; border: 1px solid #E2E8F0;
+           box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 8px 24px rgba(15,23,42,.05); }
 .rm-card .l { font-size: 13px; color: #64748b; display: flex; align-items: center; gap: 8px; }
 .rm-card .l i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 4px var(--t); }
 .rm-card .n { font-size: 34px; font-weight: 800; letter-spacing: -1px; margin-top: 6px; color: #0f172a; }
@@ -96,18 +100,20 @@ div[data-testid="stMetric"] { background: #f8fafc; border-radius: 14px; padding:
 .rm-meta { font-size: 13px; color: #64748b; margin-bottom: 8px; }
 
 /* sidebar */
-[data-testid="stSidebar"] { background: #0f172a; }
+[data-testid="stSidebar"] { background: #0B1220; }
 [data-testid="stSidebar"] * { color: #e2e8f0; }
 [data-testid="stSidebar"] [data-testid="stMetric"] { background: rgba(255,255,255,.06); }
 [data-testid="stSidebar"] hr { border-color: rgba(255,255,255,.12); }
-[data-testid="stSidebar"] code { background: rgba(255,255,255,.08); color: #c7d2fe !important; }
+[data-testid="stSidebar"] code { background: rgba(255,255,255,.08); color: #99F6E4 !important; }
+[data-testid="stSidebar"] [data-testid="stExpander"] { border: 1px solid rgba(255,255,255,.12); border-radius: 12px; }
 .rm-logo { font-size: 22px; font-weight: 800; letter-spacing: -.5px; }
-.rm-logo span { background: linear-gradient(135deg, #818cf8, #f472b6); -webkit-background-clip: text;
+.rm-logo span { background: linear-gradient(135deg, #5EEAD4, #0D9488); -webkit-background-clip: text;
                 -webkit-text-fill-color: transparent; }
 .rm-step { display: flex; gap: 10px; margin: 10px 0; font-size: 13.5px; line-height: 1.45; }
-.rm-step b { flex: none; width: 24px; height: 24px; border-radius: 8px; background: rgba(129,140,248,.2);
-             color: #a5b4fc !important; display: flex; align-items: center; justify-content: center; font-size: 12px; }
-.rm-empty { text-align: center; padding: 48px 20px; background: white; border-radius: 18px; color: #64748b;
+.rm-step b { flex: none; width: 24px; height: 24px; border-radius: 8px; background: rgba(45,212,191,.18);
+             color: #5EEAD4 !important; display: flex; align-items: center; justify-content: center; font-size: 12px; }
+.rm-empty { text-align: center; padding: 48px 20px; background: #FFFFFF; border-radius: 16px; color: #64748b;
+            border: 1px solid #E2E8F0;
             box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 30px rgba(15,23,42,.06); }
 </style>
 """
@@ -129,11 +135,11 @@ def chart_style(chart):
 
 
 FLAG_STYLE = {   # flag -> (colour, short word on the card)
-    "stable": ("#16a34a", "Stable"), "symmetric": ("#16a34a", "Symmetric"), "none": ("#16a34a", "Smooth"),
-    "mild": ("#f59e0b", "Mild drift"), "significant": ("#dc2626", "Significant drift"),
-    "favoring": ("#dc2626", "Favoring"), "painful_arc": ("#dc2626", "Painful arc?"),
-    "not_applicable": ("#94a3b8", "N/A"), "insufficient_reps": ("#94a3b8", "Too few reps"),
-    "insufficient_data": ("#94a3b8", "Not enough data"), "error": ("#94a3b8", "Unavailable"),
+    "stable": (GOOD, "Stable"), "symmetric": (GOOD, "Symmetric"), "none": (GOOD, "Smooth"),
+    "mild": (WARN, "Mild drift"), "significant": (ALERT, "Significant drift"),
+    "favoring": (ALERT, "Favoring"), "painful_arc": (ALERT, "Painful arc?"),
+    "not_applicable": (SLATE, "N/A"), "insufficient_reps": (SLATE, "Too few reps"),
+    "insufficient_data": (SLATE, "Not enough data"), "error": (SLATE, "Unavailable"),
 }
 
 
@@ -142,7 +148,7 @@ def insight_cards(ins):
     cells = []
     for key, title in (("fatigue", "Fatigue drift"), ("asymmetry", "Left / right"), ("painful_arc", "Painful arc")):
         part = ins.get(key) or {}
-        color, word = FLAG_STYLE.get(part.get("flag"), ("#94a3b8", "–"))
+        color, word = FLAG_STYLE.get(part.get("flag"), (SLATE, "–"))
         cells.append(f'<div style="flex:1;min-width:180px;background:white;border-radius:16px;padding:14px 16px;'
                      f'border-left:6px solid {color};box-shadow:0 1px 2px rgba(15,23,42,.05)">'
                      f'<div style="font-size:12.5px;color:#64748b">{title}</div>'
@@ -163,7 +169,7 @@ def fatigue_chart(fatigue):
                  alt.Tooltip("distance:Q", format=".3f")])
     lines = pd.DataFrame({"y": [8, 15], "what": ["mild", "significant"]})
     rules = alt.Chart(lines).mark_rule(strokeDash=[6, 4]).encode(
-        y="y:Q", color=alt.Color("what:N", scale=alt.Scale(domain=["mild", "significant"], range=["#f59e0b", "#dc2626"]),
+        y="y:Q", color=alt.Color("what:N", scale=alt.Scale(domain=["mild", "significant"], range=[WARN, ALERT]),
                                  legend=alt.Legend(orient="top", title=None)))
     return chart_style((line + rules).properties(height=240))
 
@@ -177,11 +183,11 @@ def asymmetry_chart(asym):
     bars = alt.Chart(df).mark_bar(cornerRadius=4).encode(
         x=alt.X("rep:O", title="Rep"), y=alt.Y("si_peak_pct:Q", title="L/R gap at peak (%)"),
         color=alt.Color("Side moving less:N", scale=alt.Scale(domain=["Left", "Right", "Equal"],
-                                                              range=[SIDE_COLORS["left"], SIDE_COLORS["right"], "#94a3b8"]),
+                                                              range=[SIDE_COLORS["left"], SIDE_COLORS["right"], SLATE]),
                         legend=alt.Legend(orient="top", title=None)),
         tooltip=["rep", "best_left", "best_right", "si_peak_pct", "si_mean_pct", "Side moving less"])
     rule = alt.Chart(pd.DataFrame({"t": [asym.get("threshold_pct", 15)]})).mark_rule(
-        color="#dc2626", strokeDash=[6, 4]).encode(y="t:Q")
+        color=ALERT, strokeDash=[6, 4]).encode(y="t:Q")
     return chart_style((bars + rule).properties(height=240))
 
 
@@ -195,10 +201,10 @@ def arc_chart(arc):
     bars = alt.Chart(df).mark_bar(cornerRadius=4).encode(
         x=alt.X("Band:N", sort=alt.SortField("band_start"), title="Angle band", axis=alt.Axis(labelAngle=0)),
         y=alt.Y("median_speed_ratio:Q", title="Speed vs typical (1 = normal)"),
-        color=alt.Color("State:N", scale=alt.Scale(domain=["Normal", "Hesitation"], range=[BRAND, "#dc2626"]),
+        color=alt.Color("State:N", scale=alt.Scale(domain=["Normal", "Hesitation"], range=[BRAND, ALERT]),
                         legend=alt.Legend(orient="top", title=None)),
         tooltip=["Band", "reps", "median_speed_ratio", "hesitant_fraction"])
-    rule = alt.Chart(pd.DataFrame({"t": [0.5]})).mark_rule(color="#f59e0b", strokeDash=[6, 4]).encode(y="t:Q")
+    rule = alt.Chart(pd.DataFrame({"t": [0.5]})).mark_rule(color=WARN, strokeDash=[6, 4]).encode(y="t:Q")
     return chart_style((bars + rule).properties(height=240))
 
 
@@ -209,8 +215,10 @@ def show_insights(ins):
         if ins.get("status") == "error":
             st.caption(f"Could not compute insights for this file: {ins.get('message')}")
             return
-        st.caption(f"{ins.get('disclaimer', '')} Based on {ins.get('basis', 'all reps')} "
-                   f"({len(ins.get('reps_used', []))} reps).")
+        n = len(ins.get("reps_used", []))
+        basis = (ins.get("basis") or "all reps").split(" (")[0]          # drop internal notes in brackets
+        based = f"Based on {n} {basis}." if basis != "all reps" else f"Based on all {n} reps."
+        st.caption(f"{ins.get('disclaimer', '')} {based}")
         st.markdown(insight_cards(ins), unsafe_allow_html=True)
         fat, asym, arc = st.columns(3)
         for col, title, chart, note in (
@@ -228,7 +236,7 @@ def show_insights(ins):
                 col.caption(note)
 
 
-GHOST_COLOR, PATIENT_COLOR, HOT_COLOR = "#86efac", "#0891b2", "#ef4444"
+GHOST_COLOR, PATIENT_COLOR, HOT_COLOR = "#86efac", "#0891b2", "#EF4444"
 
 
 def _arr(nested):
@@ -273,6 +281,14 @@ def view_box(*skeletons, pad=0.25):
     return box
 
 
+def start_frame(rep, n):
+    """The frame the replay opens on: where the rep differs most from the ghost (else mid-rep), not standing."""
+    pct = rep.get("peak_phase_pct")
+    if pct is None or n < 2:
+        return n // 2
+    return int(round(min(100, max(0, pct)) / 100 * (n - 1)))
+
+
 def ghost_figure(gr, rep):
     """Plotly 3D figure: ghost (green, dashed, see-through) + patient (cyan, red joints where far off),
     animated over the rep with Play / Pause and a 0-100% slider. Axes are fixed for every frame."""
@@ -302,13 +318,17 @@ def ghost_figure(gr, rep):
             go.Scatter3d(x=px, y=py, z=pz, mode="lines", name=f"Rep {rep['rep']}",
                          line=dict(color=PATIENT_COLOR, width=6), hoverinfo="skip"),
             go.Scatter3d(x=nan_to_none(frames[f, :, 0]), y=nan_to_none(frames[f, :, 1]),
-                         z=nan_to_none(frames[f, :, 2]), mode="markers", name="Joint far from ghost",
+                         z=nan_to_none(frames[f, :, 2]), mode="markers", name="Joints", showlegend=False,
                          marker=dict(size=6, color=colors, line=dict(width=0)), text=text,
                          hovertemplate="%{text}<extra></extra>"),
         ]
 
     b = view_box(ghost, frames)
-    fig = go.Figure(data=traces(0), frames=[go.Frame(data=traces(f), name=str(p)) for f, p in enumerate(pct)])
+    fig = go.Figure(data=traces(start_frame(rep, len(frames))),
+                    frames=[go.Frame(data=traces(f), name=str(p)) for f, p in enumerate(pct)])
+    # legend only: the joints' own colours vary per frame, so the legend dot is drawn here in red
+    fig.add_trace(go.Scatter3d(x=[None], y=[None], z=[None], mode="markers", name="Joint far from ghost",
+                               marker=dict(size=6, color=HOT_COLOR), hoverinfo="skip"))
     step = {"frame": {"duration": 120, "redraw": True}, "transition": {"duration": 0}, "mode": "immediate"}
     fig.update_layout(
         height=560, margin=dict(l=0, r=0, t=10, b=0), paper_bgcolor="#ffffff", font=dict(family="Inter"),
@@ -334,7 +354,7 @@ PLAYER_JS = """
 function start() {
 const g = document.getElementById("g"), ph = document.getElementById("ph"), lab = document.getElementById("lab");
 Plotly.newPlot(g, FIG.data, FIG.layout, {displaylogo: false, responsive: true});
-let at = 0, timer = null;
+let at = START, timer = null;
 function camera() {            // the view the person has turned to right now
   const s = g._fullLayout && g._fullLayout.scene && g._fullLayout.scene._scene;
   return s && s.getCamera ? s.getCamera() : null;
@@ -370,6 +390,7 @@ def ghost_player_html(gr, rep, plotly_js=None):
     frames = [{"x": [t.x for t in f.data], "y": [t.y for t in f.data], "z": [t.z for t in f.data],
                "c": list(f.data[3].marker.color), "t": list(f.data[3].text)} for f in fig.frames]
     pct = [int(f.name) for f in fig.frames]
+    start = start_frame(rep, len(frames))
     fig.frames = ()
     fig.layout.updatemenus = ()                        # this page has its own Play / Pause / slider
     fig.layout.sliders = ()
@@ -387,12 +408,12 @@ def ghost_player_html(gr, rep, plotly_js=None):
 <div id="g" style="height:540px"></div>
 <div style="display:flex;gap:12px;align-items:center;font:14px Inter,Arial,sans-serif;color:#334155;padding:4px 4px 0">
 <button id="play" style="{btn}">&#9654; Play</button><button id="pause" style="{btn}">&#10074;&#10074; Pause</button>
-<input id="ph" type="range" min="0" max="{len(frames) - 1}" value="0" style="flex:1;accent-color:{PATIENT_COLOR}">
-<span id="lab" style="min-width:130px">Rep phase: 0%</span></div>
+<input id="ph" type="range" min="0" max="{len(frames) - 1}" value="{start}" style="flex:1;accent-color:{PATIENT_COLOR}">
+<span id="lab" style="min-width:130px">Rep phase: {pct[start]}%</span></div>
 <script>
 const FIG = {data};
 const FRAMES = {json.dumps(frames)};
-const PCT = {json.dumps(pct)}, GC = "{GHOST_COLOR}", PC = "{PATIENT_COLOR}", STEP_MS = 120;
+const PCT = {json.dumps(pct)}, GC = "{GHOST_COLOR}", PC = "{PATIENT_COLOR}", STEP_MS = 120, START = {start};
 {PLAYER_JS}
 </script></body></html>"""
 
@@ -416,7 +437,7 @@ def ghost_strip(gr, rep):
     worst = (rep.get("worst_joint") or "none").replace("_", " ")
     phase = rep.get("peak_phase_pct")
     verdict = rep.get("verdict") or "-"
-    color = VERDICT_COLORS.get(verdict, "#94a3b8")
+    color = VERDICT_COLORS.get(verdict, SLATE)
     cells = [("Ghost", gr.get("ghost_label", gr.get("ghost_source", ""))),
              ("Most different joint", worst + (f" (at {phase}% of the rep)" if phase is not None else "")),
              ("Mean / peak deviation", f"{rep.get('mean_deviation') or 0:.2f} / {rep.get('peak_deviation') or 0:.2f} "
@@ -529,9 +550,9 @@ def distance_chart(reps, threshold):
         y=alt.Y("distance:Q", title="Distance"),
         color=alt.Color("Verdict:N", scale=scale, legend=alt.Legend(orient="top", title=None)),
         tooltip=["rep", "Verdict", alt.Tooltip("distance:Q", format=".3f"), "message", "best_angle"])
-    rule = alt.Chart(pd.DataFrame({"t": [threshold]})).mark_rule(color="#dc2626", strokeDash=[6, 4], strokeWidth=1.5).encode(y="t:Q")
+    rule = alt.Chart(pd.DataFrame({"t": [threshold]})).mark_rule(color=ALERT, strokeDash=[6, 4], strokeWidth=1.5).encode(y="t:Q")
     label = alt.Chart(pd.DataFrame({"t": [threshold], "text": [f"threshold {threshold}"]})).mark_text(
-        align="left", dx=6, dy=-8, color="#dc2626", fontSize=12, fontWeight=600).encode(y="t:Q", text="text:N", x=alt.value(0))
+        align="left", dx=6, dy=-8, color=ALERT, fontSize=12, fontWeight=600).encode(y="t:Q", text="text:N", x=alt.value(0))
     return chart_style((line + dots + rule + label).properties(height=300))
 
 
@@ -577,7 +598,7 @@ def session_table(group):
     return df.rename(columns=SESSION_COLUMNS)
 
 
-def progress_charts(group, label):
+def progress_charts(group, label, lower_is_better=False):
     """Best angle per session (one colour per side) and reps per session (stacked by verdict)."""
     df = group.copy()
     df["Session"] = [f"{i + 1} · {str(d)[5:10]}" for i, d in enumerate(df["date"])]
@@ -586,7 +607,7 @@ def progress_charts(group, label):
     sides = sorted(df["Side"].unique())
     best = alt.Chart(df.dropna(subset=["best_depth"])).mark_line(point=alt.OverlayMarkDef(size=110, filled=True, stroke="white", strokeWidth=2), strokeWidth=3, interpolate="monotone").encode(
         x=alt.X("Session:N", sort=order, title=None, axis=alt.Axis(labelAngle=0)),
-        y=alt.Y("best_depth:Q", title=f"{label} (deg)", scale=alt.Scale(zero=False),
+        y=alt.Y("best_depth:Q", title=f"{label} (deg)", scale=alt.Scale(zero=False, reverse=lower_is_better),
                 axis=alt.Axis(format=".0f", labelExpr="datum.label + '°'")),
         color=alt.Color("Side:N", scale=alt.Scale(domain=sides, range=[SIDE_COLORS.get(s.lower(), BRAND) for s in sides]),
                         legend=alt.Legend(orient="top", title=None) if len(sides) > 1 else None),
@@ -621,21 +642,18 @@ except requests.RequestException as err:
     st.stop()
 
 st.markdown('<div class="rm-hero"><h1>ReMotion</h1>'
-            "<p>Home physiotherapy reps, judged against the physio's own reference reps.</p>"
-            '<div class="rm-pills"><span class="rm-pill ok">API online</span>'
-            f'<span class="rm-pill">Contrastive rep encoder · {html.escape(str(health["backend"]))}</span>'
-            f'<span class="rm-pill">Distance threshold {health["threshold"]}</span>'
-            '<span class="rm-pill">Numbers only, no video</span></div></div>', unsafe_allow_html=True)
+            "<p>Privacy-first edge AI for home physiotherapy: every rep judged against the physio's own reference.</p>"
+            '<div class="rm-pills"><span class="rm-pill ok">Live</span>'
+            '<span class="rm-pill">Physio-calibrated judging</span>'
+            '<span class="rm-pill">Clinical insights</span>'
+            '<span class="rm-pill">3D Ghost Replay</span>'
+            '<span class="rm-pill">Zero video stored</span></div></div>', unsafe_allow_html=True)
 
 names = {e["key"]: e["name"] for e in exercises}
 info = {e["key"]: e for e in exercises}
 with st.sidebar:
     st.markdown('<div class="rm-logo">🏃 <span>ReMotion</span></div>', unsafe_allow_html=True)
     st.caption("Physio-prescribed exercises at home, checked rep by rep.")
-    st.divider()
-    st.subheader("Model")
-    st.metric("Distance threshold", health["threshold"])
-    st.write(f"Backend: **{health['backend']}**")
     st.divider()
     st.subheader("How a rep is judged")
     st.markdown('<div class="rm-step"><b>1</b><div><strong>Cheat</strong>: trunk lean or shoulder twist beyond '
@@ -645,9 +663,28 @@ with st.sidebar:
                 '<div class="rm-step"><b>3</b><div><strong>Range</strong>: best angle did not reach the target</div></div>',
                 unsafe_allow_html=True)
     st.divider()
-    st.caption(f"API: `{API}`")
+    with st.expander("System & Model Info", expanded=False):
+        st.metric("Distance threshold", health["threshold"])
+        st.write(f"Backend: **{health['backend']}**")
+        st.caption("Contrastive 1D-CNN rep encoder")
+        st.caption(f"API: `{API}`")
 
 check, progress = st.tabs(["Check a recording", "Patient progress"])
+
+def reference_hint(patient, exercise):
+    """One line under the Patient box: whether this patient has a saved physio reference for the exercise."""
+    if not patient.strip():
+        return "Tip: enter a patient with a saved physio reference for calibrated form judging."
+    try:
+        r = requests.get(f"{API}/references/{patient.strip()}/{exercise}", timeout=5)
+    except requests.RequestException:
+        return "Tip: a patient with a saved physio reference gets calibrated form judging."
+    if r.status_code == 200:
+        return f"✓ Saved physio reference found ({r.json().get('reps', 3)} reps): reps are judged against it."
+    if r.status_code == 404:
+        return "No saved physio reference for this patient: reps are judged against the file's first 3 correct reps."
+    return "Tip: a patient with a saved physio reference gets calibrated form judging."
+
 
 def save_summary(summary):
     """POST /sessions; returns (ok, message)."""
@@ -664,12 +701,13 @@ def save_summary(summary):
 with check:
     one_sided = {e["key"]: e.get("one_side", False) for e in exercises}
     with card():
-        st.markdown("**Upload a session** recorded with `experiments.record_session`. ReMotion cuts it into reps "
-                    "like the live game and judges each one.")
+        st.markdown("**Upload a ReMotion session CSV** to analyze rep quality, clinical biomarkers, "
+                    "and 3D movement alignment.")
         c1, c2, c3 = st.columns(3)
         exercise = c1.selectbox("Exercise", list(names), format_func=names.get)
         side = c1.selectbox("Side", ["left", "right"]) if one_sided.get(exercise) else None
         patient = c2.text_input("Patient", "", placeholder="needed to save; uses their physio reference")
+        c2.caption(reference_hint(patient, exercise))
         use_target = c3.checkbox("Check a target angle")
         target = c3.number_input("Target angle (deg)", value=100.0, step=5.0) if use_target else None
         upload = st.file_uploader("Session CSV", type=["csv"])
@@ -795,10 +833,14 @@ with progress:
                         gap = last_value(group, "avg_symmetry_gap")
                         tiles[3].metric(f"L/R {joint} gap (last session)",
                                         "–" if gap is None else f"{gap:.1f}%")
-                    best_chart, reps_chart = progress_charts(group, label)
+                    lower = bool(info.get(key, {}).get("lower_is_better"))
+                    best_chart, reps_chart = progress_charts(group, label, lower)
                     a, b = st.columns(2)
-                    a.caption(f"{label} per session")
-                    a.altair_chart(best_chart, use_container_width=True, theme=None)
+                    a.caption(f"{label} per session" + (" · lower angle = deeper bend (shown higher)" if lower else ""))
+                    if len(group) < 2:
+                        a.info("1 session recorded — add another session to view the progression curve.")
+                    else:
+                        a.altair_chart(best_chart, use_container_width=True, theme=None)
                     b.caption("Reps per session")
                     b.altair_chart(reps_chart, use_container_width=True, theme=None)
                     with st.expander("All sessions"):

@@ -16,8 +16,9 @@ Per rep and for the ghost:
     3. put the feet (ankle midpoint) at the origin in every frame, so the body moves over fixed
        feet like it does in the room (hips drop in a squat; the hips are used if the ankles were
        never seen), divide by the rep's median torso length (shoulder midpoint to hip midpoint),
-       turn MediaPipe's y-down axes into z-up, and turn the body around the vertical axis so the
-       hip line at the start of the rep points along +x
+       turn MediaPipe's y-down axes into z-up, turn the body around the vertical axis so the
+       hip line at the start of the rep points along +x, and take out the camera's tilt so the
+       person stands straight up at the start of the rep
     4. deviation = distance between the patient's joint and the ghost's joint (in torso lengths)
 
 Deviation is a description of how this rep's path differs from the reference path, not a
@@ -52,6 +53,7 @@ ANGLE_FEATURES = 3
 HIGH_DEVIATION = 0.25        # torso lengths (~12 cm for a 50 cm torso): joint drawn in red in the replay
 MIN_TORSO = 1e-3             # smaller: shoulders and hips were not seen properly
 YAW_FRAMES = 3               # the body's facing direction is taken from the first frames of the rep
+MAX_TILT_DEG = 40            # camera tilt taken out up to this angle (standing straight at the start)
 MAX_REPS = 40                # keeps the response small; the rest are listed as not included
 DECIMALS = 2                 # 0.01 torso length is about 5 mm: finer than the camera can measure
 CAPTION = "Reconstructed from 3D joint coordinates only — no video recorded or stored."
@@ -139,7 +141,31 @@ def normalise(pts):
             c, s = np.cos(a), np.sin(a)
             x, y = xyz[..., 0].copy(), xyz[..., 1].copy()
             xyz[..., 0], xyz[..., 1] = c * x - s * y, s * x + c * y
-    return xyz
+    return stand_upright(xyz)
+
+
+def stand_upright(xyz):
+    """
+    Take out the camera's tilt: at the start of a rep the person stands straight, so turn the body
+    (forward/back, then sideways) until the line from the feet to the shoulders is vertical there.
+    The lean during the rep stays. Skipped if that line is more than MAX_TILT_DEG off vertical.
+    """
+    mid = (xyz[:YAW_FRAMES, _J["left_shoulder"]] + xyz[:YAW_FRAMES, _J["right_shoulder"]]) / 2
+    mid = mid[np.all(np.isfinite(mid), axis=1)]
+    if not len(mid):
+        return xyz
+    v = np.median(mid, axis=0)                          # feet are at the origin
+    if v[2] <= 0 or np.degrees(np.arctan2(np.hypot(v[0], v[1]), v[2])) > MAX_TILT_DEG:
+        return xyz
+    out = xyz.copy()
+    for a, b in ((1, 2), (0, 2)):                       # forward/back (y-z), then sideways (x-z)
+        t = np.arctan2(v[a], v[b])
+        c, s = np.cos(t), np.sin(t)
+        p, q = out[..., a].copy(), out[..., b].copy()
+        out[..., a], out[..., b] = c * p - s * q, s * p + c * q
+        v = np.array(v, dtype=float)
+        v[a], v[b] = c * v[a] - s * v[b], s * v[a] + c * v[b]
+    return out
 
 
 def skeleton(sample, frames=FRAMES):

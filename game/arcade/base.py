@@ -16,6 +16,7 @@ import math
 import random
 
 REPLAY_S = 1.6        # length of the replay after each judged rep
+ALPHA_STEP = 32       # particle fade levels for the cached glow sprites
 IMPACT_S = 0.45       # moment in the replay when the obstacle reaches the character
 RISE_S, HOLD_S, FALL_S = 0.3, 0.9, 1.25
 
@@ -79,8 +80,7 @@ class Particles:
         for x, y, r, color, a, _ in self.rings:
             pygame.draw.circle(surf, tuple(int(c * a) for c in color), (int(x), int(y)), int(r), max(1, int(5 * a)))
         for x, y, _, _, life, color, size, _ in self.items:
-            dot = glow_dot(color, int(size))
-            dot.set_alpha(int(255 * min(1, life * 2)))
+            dot = glow_dot(color, int(size), int(255 * min(1, life * 2)))
             surf.blit(dot, (x - dot.get_width() / 2, y - dot.get_height() / 2),
                       special_flags=pygame.BLEND_ADD)
 
@@ -104,7 +104,7 @@ class ArcadeGame:
         self.shake, self.flash = 0.0, 0.0
         self.last = None
         self.live_p = 0.0
-        self._dots, self._fonts, self._scene = {}, None, None
+        self._dots, self._fonts, self._scene, self._overlay = {}, None, None, None
         self.loaded = False
 
     # ---------- rules (no pygame) ----------
@@ -115,7 +115,7 @@ class ArcadeGame:
 
     def pose(self, angle, target):
         """Joint angle -> pose 0 (rest) .. 1 (target reached). Past the target stays 1."""
-        if angle is None or target is None:
+        if angle is None or target is None or not (math.isfinite(angle) and math.isfinite(target)):
             return 0.0
         rest = self.rest()
         span = (rest - target) if self.info.lower_is_better else (target - rest)
@@ -147,7 +147,8 @@ class ArcadeGame:
                 self.refill_at = now + 2.5
 
     def update(self, now, angle, target):
-        dt = 0.0 if self.last is None else min(0.5, now - self.last)
+        # never negative: the Pi has no clock battery and its clock can jump back when it syncs
+        dt = 0.0 if self.last is None else max(0.0, min(0.5, now - self.last))
         self.last = now
         self.live_p = self.pose(angle, target)
         if self.refill_at is not None and now >= self.refill_at:
@@ -187,7 +188,17 @@ class ArcadeGame:
         """Paint background, character and obstacle on 'scene' (w x h)."""
 
     # ---------- drawing ----------
-    def glow_dot(self, color, size):
+    def glow_dot(self, color, size, alpha=255):
+        """Cached glow sprite. Faded copies are cached per alpha step, so a shared sprite is never changed."""
+        alpha = max(0, min(255, int(alpha)))
+        if alpha < 255:
+            step = alpha // ALPHA_STEP * ALPHA_STEP          # 8 fade levels are enough for particles
+            key = (color, size, step)
+            if key not in self._dots:
+                faded = self.glow_dot(color, size).copy()
+                faded.set_alpha(step)
+                self._dots[key] = faded
+            return self._dots[key]
         key = (color, size)
         if key not in self._dots:
             import pygame
@@ -223,8 +234,8 @@ class ArcadeGame:
         self.draw_world(scene, now, self.current_pose(now))
         self.fx.draw(scene, self.glow_dot)
         if self.flash > 0.03:
-            red = pygame.Surface((self.w, self.h), pygame.SRCALPHA)
-            red.fill((255, 30, 60, int(90 * self.flash)))
+            red = self.overlay()
+            red.fill((255, 30, 60, int(90 * min(1.0, self.flash))))
             scene.blit(red, (0, 0))
         self.draw_hud(scene, state, angle, now)
         out = scene if (w, h) == (self.w, self.h) else pygame.transform.smoothscale(scene, (w, h))
@@ -238,11 +249,38 @@ class ArcadeGame:
         surface.blit(out, (x0 + dx, y0 + dy))
         surface.set_clip(clip)
 
+    def overlay(self):
+        """One full-size see-through surface, reused (flash, lightning glow)."""
+        import pygame
+        if self._overlay is None or self._overlay.get_size() != (self.w, self.h):
+            self._overlay = pygame.Surface((self.w, self.h), pygame.SRCALPHA)
+        return self._overlay
+
+    def cached_surface(self, key, make):
+        """Small sprites drawn once and reused every frame (panels, shadows)."""
+        if key not in self._dots:
+            self._dots[key] = make()
+        return self._dots[key]
+
     def panel(self, scene, x, y, w, h, alpha=170):
         import pygame
-        box = pygame.Surface((w, h), pygame.SRCALPHA)
-        pygame.draw.rect(box, (5, 7, 15, alpha), (0, 0, w, h), border_radius=12)
-        scene.blit(box, (x, y))
+        w, h = int(w), int(h)
+
+        def make():
+            box = pygame.Surface((w, h), pygame.SRCALPHA)
+            pygame.draw.rect(box, (5, 7, 15, alpha), (0, 0, w, h), border_radius=12)
+            return box
+        scene.blit(self.cached_surface(("panel", w, h, alpha), make), (x, y))
+
+    def shadow(self, w, h):
+        """Soft ellipse under a character."""
+        import pygame
+
+        def make():
+            sh = pygame.Surface((w, h), pygame.SRCALPHA)
+            pygame.draw.ellipse(sh, (0, 0, 0, 120), (0, 0, w, h))
+            return sh
+        return self.cached_surface(("shadow", w, h), make)
 
     def draw_hud(self, scene, state, angle, now):
         import pygame
@@ -260,7 +298,8 @@ class ArcadeGame:
             col = self.accent if i < self.shield else (30, 41, 59)
             pygame.draw.rect(scene, col, (self.w - 144 + i * 42, 40, 34, 14), border_radius=5)
         plan = state.plan
-        lvl = f["small"].render(f"Level {plan.level}  ·  target {plan.target:.0f}°", True, white)
+        goal = f"{plan.target:.0f}°" if plan.target is not None else "–"
+        lvl = f["small"].render(f"Level {plan.level}  ·  target {goal}", True, white)
         self.panel(scene, self.w / 2 - lvl.get_width() / 2 - 12, 12, lvl.get_width() + 24, 30)
         scene.blit(lvl, (self.w / 2 - lvl.get_width() / 2, 17))
 

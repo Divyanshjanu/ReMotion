@@ -1,0 +1,33 @@
+ReMotion
+Copyright (c) 2026 Divyansh Janu.
+All rights reserved.
+
+This repository and everything in it (source code, models, documentation, images and other
+files) is proprietary.
+
+You may view the files in this repository on GitHub. No other right is granted. Without
+prior written permission from the copyright holder you may not:
+
+  - copy, reproduce or redistribute any part of it;
+  - modify it or create derivative works from it;
+  - use it, in whole or in part, in any product or service, commercial or non-commercial;
+  - sublicense, sell, rent or lease it.
+
+Viewing the code does not grant any license to it, whether by implication, estoppel or
+otherwise. Forking on GitHub does not grant any right beyond what GitHub's Terms of Service
+require.
+
+Academic review: instructors and graders at Durham College may view and run the code for
+the purpose of assessing the COSC 41001 / INFT 41000 course project.
+
+Third-party components keep their own licenses and are not covered by this notice, including:
+
+  - IntelliRehabDS dataset (Miron et al., 2021), CC BY 4.0
+  - MediaPipe (Google), Apache License 2.0
+  - other open-source libraries listed in requirements.txt, under their own licenses
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED. IN NO EVENT
+SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE
+SOFTWARE OR ITS USE. REMOTION IS NOT A MEDICAL DEVICE AND DOES NOT PROVIDE DIAGNOSIS.
+
+For permission requests, contact Divyansh Janu through the repository owner account.

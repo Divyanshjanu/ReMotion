@@ -3,9 +3,8 @@
 # so the image is built here on a GitHub runner and pushed with the registry login.
 name: Deploy image to Azure
 
+# The Azure deployment has been shut down, so this now runs only when started by hand.
 on:
-  push:
-    branches: [main, feature/mlops]
   workflow_dispatch:
 
 env:

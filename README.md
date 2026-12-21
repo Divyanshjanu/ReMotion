@@ -202,9 +202,8 @@ az containerapp update -n remotion-api -g remotion-rg --image $IMG -o none      
 az containerapp update -n remotion-app -g remotion-rg --image $IMG -o none              # [MAC]
 ```
 
-Web app: https://remotion-app.ambitiousflower-47adba64.canadacentral.azurecontainerapps.io
-(scales to zero: the first visit takes about 30 s). The cloud training run and keep-awake
-commands are in [docs/cloud.md](docs/cloud.md).
+The live Azure deployment has been shut down; the steps above show how it was run. The cloud
+training run is described in [docs/cloud.md](docs/cloud.md).
 
 ## MLOps and workflow
 
@@ -216,8 +215,6 @@ commands are in [docs/cloud.md](docs/cloud.md).
 | Experiment tracking | Every training / evaluation script logs an MLflow run | `model/tracking.py` |
 | Docker | API + web app image; a separate training image | `Dockerfile`, `Dockerfile.train`, `docker-compose.yml` |
 | Tests | 8 test types | [docs/test_plan.md](docs/test_plan.md) |
-| Final report | Every section of the project | [docs/final_report.md](docs/final_report.md) |
-| AI use | Tools, stages, prompts and impact | [docs/ai_reflection.md](docs/ai_reflection.md) |
 
 ## Limits (honest list)
 

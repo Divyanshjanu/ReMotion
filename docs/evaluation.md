@@ -9,7 +9,7 @@
 Numbers last updated 2026-12-11 (recordings of all four team members, Dec 10-11).
 
 Each section gives the measured numbers and what the code does now. The "Analysis"
-parts are the team's own text (course rule: no AI assistance in the analysis of results).
+parts are the team's own text.
 
 # 1. Knee angle methods: 2D vs 3D evaluation
 
